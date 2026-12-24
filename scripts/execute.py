@@ -23,6 +23,18 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def force_utf8_stdio() -> None:
+    """stdout/stderr를 UTF-8로 고정한다.
+
+    Windows 기본 콘솔 인코딩(cp949)에서는 진행 메시지의 ✓/✗ 출력이
+    UnicodeEncodeError로 실행 전체를 중단시킨다. 파이프로 리다이렉트된
+    경우에도 로케일 인코딩이 쓰이므로 두 스트림 모두 재설정한다.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 @contextlib.contextmanager
 def progress_indicator(label: str):
     """터미널 진행 표시기. with 문으로 사용하며 .elapsed 로 경과 시간을 읽는다."""
@@ -413,6 +425,7 @@ class StepExecutor:
 
 
 def main():
+    force_utf8_stdio()
     parser = argparse.ArgumentParser(description="Harness Step Executor")
     parser.add_argument("phase_dir", help="Phase directory name (e.g. 0-mvp)")
     parser.add_argument("--push", action="store_true", help="Push branch after completion")
