@@ -16,7 +16,7 @@
       "status": "completed",
       "started_at": "2026-12-24T10:10:08+0900",
       "summary": "로컬 Supabase 스택 기동 + profiles/statements/transactions/analyses 마이그레이션(numeric 금액, status check 12종, CASCADE, 인덱스 5종), 네 테이블 RLS 활성화 — profiles는 SELECT 전용·쓰기 정책 없음, 나머지는 with check 포함 CRUD 정책(자식 테이블은 부모 statement 소유권까지 검사), search_path 고정 security definer 가입 트리거, src/types/db.ts 수동 Row 타입, @supabase/ssr 서버·브라우저 클라이언트(service role 없음), RLS 통합 테스트 14개를 --mode integration으로 분리",
-      "completed_at": "2026-12-24T10:21:00+0900"
+      "completed_at": "2026-12-24T10:21:08+0900"
     },
     {
       "step": 2,
