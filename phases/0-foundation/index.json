@@ -7,7 +7,8 @@
       "name": "project-setup",
       "status": "completed",
       "started_at": "2026-12-24T10:01:07+0900",
-      "summary": "Next.js 15.5.31 + TS strict + Tailwind v4 스캐폴딩, UI_GUIDE 색상 토큰 전체를 CSS 변수로 정의(다크 2스코프) + @theme inline 연결, ThemeToggle + layout 인라인 스크립트로 플래시 없는 테마 복원, formatKRW/formatCompactKRW를 TDD로 구현(16 테스트), Vitest(jsdom) 설정"
+      "summary": "Next.js 15.5.31 + TS strict + Tailwind v4 스캐폴딩, UI_GUIDE 색상 토큰 전체를 CSS 변수로 정의(다크 2스코프) + @theme inline 연결, ThemeToggle + layout 인라인 스크립트로 플래시 없는 테마 복원, formatKRW/formatCompactKRW를 TDD로 구현(16 테스트), Vitest(jsdom) 설정",
+      "completed_at": "2026-12-24T10:07:50+0900"
     },
     {
       "step": 1,
