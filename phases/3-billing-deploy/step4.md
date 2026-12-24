@@ -98,22 +98,10 @@ export function logWarn(code: string, ctx?: LogContext): void
 1. **로깅** — `src/app/api/**` 와 `src/services/**` 의 `.ts` 파일에 `console.` 직접 호출이 0건이다. (`src/lib/log.ts` 자신은 예외)
 2. **인라인 스크립트** — `dangerouslySetInnerHTML`이 등장하는 파일은 `src/app/layout.tsx` 하나뿐이고, 그 안에서도 1회뿐이다.
 3. **환경변수 누출** — 소스 전체에서 `NEXT_PUBLIC_` 으로 시작하는 식별자는 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` 둘뿐이다.
+   - 빌드 산출물(`.next/static`)을 뒤져 키 값을 찾는 스크립트를 만들지 마라. 서버 전용 키가 클라이언트 번들에 들어가는 경로는 **`NEXT_PUBLIC_` 접두사를 붙이는 것 하나뿐**이고, 그건 이 소스 레벨 단언이 이미 잡는다. 번들 grep은 같은 것을 비싸게 두 번 확인하는 일이다 — 센티넬 값 주입 빌드와 역검증까지 딸려온다.
 4. **service role 경계** — `src/lib/supabase/admin.ts` 를 import 하는 파일은 `src/app/api/webhooks/polar/route.ts` 하나뿐이다.
 
 각 단언은 실패했을 때 **어느 파일의 몇 번째 줄인지** 메시지에 담아라. "위반이 있습니다"만 나오면 고칠 수 없다.
-
-### 4. 번들 누출 검사
-
-`scripts/check-bundle-secrets.mjs` — `npm run build` 이후 실행한다. `package.json`에 `"check:bundle": "node scripts/check-bundle-secrets.mjs"` 를 추가한다.
-
-동작:
-
-1. 서버 전용 환경변수 목록(`ANTHROPIC_API_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`)을 순회한다.
-2. 각각에 대해 `process.env`에 값이 설정되어 있으면, 그 **값 문자열**을 `.next/static/` 하위 전체 파일에서 찾는다. 하나라도 발견되면 위반 파일 경로를 출력하고 exit 1.
-3. 값이 설정되어 있지 않은 변수는 건너뛴다 — 단, 건너뛴 변수 이름을 출력한다. 조용히 통과하면 "검사했는데 깨끗함"과 "검사를 안 함"을 구분할 수 없다.
-4. 전부 통과하면 exit 0.
-
-3번의 "값이 없으면 건너뛴다" 때문에 키가 없는 환경에서는 이 검사가 무의미해진다. 그래서 AC에서 **센티넬 값을 주입해 빌드한 뒤** 검사한다(아래 참조).
 
 ## Acceptance Criteria
 
@@ -124,17 +112,7 @@ npm test
 npm run test:integration
 ```
 
-번들 누출 검사 — 센티넬 값으로 빌드한 뒤 깨끗한지 확인한다:
-
-```bash
-ANTHROPIC_API_KEY=sentinel-anthropic-0001 \
-POLAR_ACCESS_TOKEN=sentinel-polar-0002 \
-POLAR_WEBHOOK_SECRET=sentinel-whsec-0003 \
-SUPABASE_SERVICE_ROLE_KEY=sentinel-srk-0004 \
-npm run build && npm run check:bundle
-```
-
-그리고 **검사기가 실제로 잡는지** 확인한다. 아무 Client Component에 `process.env.NEXT_PUBLIC_LEAK_TEST` 가 아니라 센티넬 값을 직접 문자열로 박아 넣고 위 빌드+검사를 다시 돌려 **exit 1 이 나오는 것**을 확인한 뒤 원복한다. 잡지 못하면 이 step은 실패다.
+그리고 **가드 테스트가 실제로 잡는지** 확인한다. 아무 파일에 `console.error('x')` 한 줄과 `process.env.NEXT_PUBLIC_LEAK_TEST` 참조를 넣고 `npm test`가 **실패하는 것**을 확인한 뒤 원복한다. 잡지 못하는 가드는 없는 것과 같다.
 
 ## 검증 절차
 

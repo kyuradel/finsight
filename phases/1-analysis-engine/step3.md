@@ -138,7 +138,6 @@ export function userMessage(code: AppErrorCode, ctx?: Record<string, string | nu
 
 - `/dashboard`에 들어왔을 때 최신 명세서가 종료 상태가 아니면 대시보드 대신 진행 화면을 보여준다. 이 분기는 `2-dashboard/step0`의 빈 상태 2번과 같은 것이므로, 해당 step이 이 컴포넌트를 가져다 쓴다.
 - 폴링은 2초 간격, **최대 2분**. 그 뒤에는 폴링을 멈추고 "다시 확인" 버튼으로 전환한다. 무한 폴링을 돌리지 마라 — 탭을 열어둔 사용자가 서버를 계속 때린다.
-- 탭이 백그라운드일 때는 폴링을 멈춘다(`document.visibilityState`).
 
 ### 6. 함수 시간 제한 대응
 
@@ -159,6 +158,8 @@ export function userMessage(code: AppErrorCode, ctx?: Record<string, string | nu
 - `src/lib/errors.test.ts` — 모든 `AppErrorCode`에 대해 `userMessage`가 빈 문자열이 아닌 한국어를 반환하는지.
 - `AnalysisProgress` 테스트 — 각 `nextAction`별로 기대한 행동 요소가 렌더되는지, Free일 때 인사이트 단계가 표시되지 않는지, 2분 경과 후 폴링이 멈추는지(타이머 목).
 
+폴링을 `document.visibilityState`로 일시정지시키지 마라. 2초 간격 · 2분 상한이면 최대 60요청이고, 그걸 더 줄이려고 가시성 상태와 타이머를 엮으면 재개 누락 버그만 생긴다.
+
 ## Acceptance Criteria
 
 ```bash
@@ -175,7 +176,6 @@ ENABLE_DEV_LOGIN=true npm run dev
 # 1) /upload 에서 fixture 업로드 → 버튼을 더 누르지 않아도 분류까지 진행되고 대시보드로 도착
 # 2) 진행 중 새로고침 → 진행 화면이 이어서 표시됨
 # 3) 분류를 강제로 실패시킨 뒤(fake 서비스가 throw 하도록 임시 수정) → 거래 목록은 보이고 재시도 버튼이 나오는지
-# 4) 탭을 백그라운드로 보낸 뒤 네트워크 탭에서 폴링이 멈추는지
 ```
 
 ## 검증 절차
@@ -185,7 +185,7 @@ ENABLE_DEV_LOGIN=true npm run dev
    - 상태 분기가 `src/lib/statement-status.ts` 한 곳을 통하는가?
    - 업로드 후 사용자가 버튼을 누르지 않아도 분석이 진행되는가? (ADR-014)
    - 새로고침·재방문에도 진행 상태가 유지되는가?
-   - 폴링에 상한이 있는가? 백그라운드 탭에서 멈추는가?
+   - 폴링에 상한이 있는가?
    - 실패 문구가 `statements.error`에서 오는가?
    - CLAUDE.md CRITICAL 규칙을 위반하지 않았는가?
 3. 결과에 따라 `phases/1-analysis-engine/index.json`의 해당 step을 업데이트한다:

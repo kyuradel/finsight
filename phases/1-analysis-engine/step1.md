@@ -84,8 +84,6 @@ export async function withRetry<T>(fn: () => Promise<T>): Promise<T>
    - 날짜가 **1990-01-01 이전이거나 오늘로부터 1년 뒤 이후**인 행도 건너뛴다. 매핑이 틀려 금액 컬럼을 날짜로 읽으면 2099년 같은 값이 나오고, 그대로 두면 차트 축이 무너진다.
    - 날짜는 **date-only 문자열로 다룬다.** `new Date()`로 바꿔 비교하지 마라 — 서버는 UTC, 사용자는 KST라 하루가 밀린다.
 6. 유효 행이 0건이면 `status='no_valid_rows'`로 기록하고 400 + 매핑 결과와 헤더 목록을 함께 반환한다(사용자가 매핑을 고칠 수 있게).
-6-1. **중복 업로드를 감지한다.** 같은 사용자에게 `period_start`/`period_end`가 동일하고 유효 행 수가 같은 `statements`가 이미 있으면, 적재하기 전에 409와 함께 기존 건의 정보를 반환한다. 클라이언트는 "같은 기간의 명세서가 이미 있습니다"를 보여주고 덮어쓰기/취소를 묻는다. 덮어쓰기를 선택하면 `replace=<기존 id>`를 실어 재요청하고, 서버는 적재 성공 후 기존 건을 삭제한다.
-   - 이유: 같은 파일을 두 번 올리면 모든 금액이 두 배가 되는데, 사용자는 그 숫자를 믿는다. 조용히 두 배로 만드는 것이 가장 나쁜 실패다.
 7. `statements` 1행 INSERT (`filename`, `column_mapping`, `period_start`/`period_end` = 유효 행 `txn_date`의 최소/최대).
 8. `transactions` 벌크 INSERT. `category`는 이 시점에 `null`이다.
 9. `status='mapped'`로 전이한다.
@@ -111,7 +109,8 @@ export async function withRetry<T>(fn: () => Promise<T>): Promise<T>
 - 업로드 성공 후 **사용자가 "분석하기"를 따로 누르게 만들지 마라.** 분석 연결과 진행 화면은 이 Phase의 step 3에서 붙인다. 이 step에서는 업로드 응답을 받는 데까지만 만들고, 결과를 화면에 표시한다.
 - 응답을 받으면 **매핑 결과를 한 줄로 보여준다**: 예 `금액 = "이용금액" · 날짜 = "이용일자" · 가맹점 = "가맹점명"`. 그리고 `inserted` / `skipped` 건수를 표시한다.
 - 매핑이 틀렸을 때 **세 컬럼을 드롭다운으로 바꿔 다시 제출**할 수 있어야 한다. 드롭다운 선택지는 응답에 포함된 헤더 목록이다. 재제출 시 `mapping`을 함께 보내 LLM 호출을 건너뛴다.
-  - 재제출 전에 직전 `statementId`를 삭제한다(중복 적재 방지). 삭제는 `DELETE /api/statements/[id]`가 아직 없으므로, 이 step에서는 세션 클라이언트로 `statements` 행을 지우는 서버 액션 하나만 추가한다. CASCADE로 `transactions`가 함께 지워진다.
+  - 재제출 전에 직전 `statementId`를 삭제한다(중복 적재 방지). `src/app/api/statements/[id]/route.ts`에 `DELETE`를 **여기서 만든다**: 세션 확인 → 세션 클라이언트로 `statements` 행 삭제 → 0건이면 404. CASCADE로 `transactions`가 함께 지워진다.
+    - 서버 액션으로 임시 구현했다가 나중에 라우트로 옮기지 마라. 같은 것을 두 번 만드는 일이고, `3-billing-deploy/step1`이 이 라우트를 그대로 쓴다.
 - UI_GUIDE 규격을 따른다. 업로드 진행 바 외의 애니메이션을 넣지 마라.
 
 ADR-005가 요구하는 "매핑 결과 노출 + 수동 수정"이 바로 이 화면이다. 생략하면 매핑 오류 시 사용자가 할 수 있는 일이 없어진다.
@@ -120,7 +119,8 @@ ADR-005가 요구하는 "매핑 결과 노출 + 수동 수정"이 바로 이 화
 
 - `src/services/anthropic/fake.test.ts` — fixture 3종의 헤더를 모두 올바로 매핑한다. 매핑 불가 입력에 throw 한다.
 - `src/services/anthropic/real.test.ts` — SDK를 목으로 대체하고, (a) 전송 페이로드에 샘플 3행까지만 들어가는지, (b) 존재하지 않는 컬럼명을 받으면 throw 하는지 단언한다. **실제 API를 호출하는 테스트를 쓰지 마라.**
-- 라우트 테스트 — Supabase 클라이언트와 Anthropic 서비스를 목으로 대체하고: 비로그인 401, 5MB 초과 400, 24시간 20건 초과 429, 같은 기간·같은 행 수 재업로드 409, `replace`를 실으면 적재 성공 후 기존 건 삭제, 1990년 이전·1년 뒤 이후 날짜 행이 skipped로 집계, 일부 행 실패 시 `skipped` 카운트, 유효 0건 시 400 + 매핑 반환, `mapping` 전달 시 `mapColumns`가 호출되지 않음.
+- 라우트 테스트 — Supabase 클라이언트와 Anthropic 서비스를 목으로 대체하고: 비로그인 401, 5MB 초과 400, 24시간 20건 초과 429, 1990년 이전·1년 뒤 이후 날짜 행이 skipped로 집계, 일부 행 실패 시 `skipped` 카운트, 유효 0건 시 400 + 매핑 반환, `mapping` 전달 시 `mapColumns`가 호출되지 않음.
+- `DELETE /api/statements/[id]` 테스트 — 비로그인 401, 없는 id 404, 삭제 성공.
 
 ## Acceptance Criteria
 
@@ -161,7 +161,6 @@ ENABLE_DEV_LOGIN=true npm run dev
 - 대시보드나 차트를 만들지 마라. 이유: `2-dashboard`의 작업이다.
 - `ANTHROPIC_API_KEY`가 없을 때 에러를 던지지 마라. 이유: fake로 조용히 전환되는 것이 mock-first의 핵심이다 (ADR-011).
 - LLM 응답을 정규식으로 파싱하지 마라. 이유: 포맷이 흔들리면 조용히 잘못된 컬럼이 매핑되고, 그 결과 분석 전체가 틀린다.
-- 같은 기간의 명세서를 경고 없이 또 적재하지 마라. 이유: 모든 금액이 두 배가 되는데 사용자는 그 숫자를 믿는다.
 - 날짜를 `Date` 객체로 변환해 비교하거나 표시하지 마라. 이유: 서버 UTC와 사용자 KST 사이에서 하루가 밀린다.
 - 한 행의 파싱 실패로 업로드 전체를 실패시키지 마라. 이유: 실제 명세서에는 합계 행·취소 행 등 비정형 행이 섞여 들어온다.
 - 기존 테스트를 깨뜨리지 마라.
