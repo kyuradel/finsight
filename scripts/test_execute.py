@@ -478,6 +478,36 @@ class TestInvokeClaude:
 
 
 # ---------------------------------------------------------------------------
+# force_utf8_stdio
+# ---------------------------------------------------------------------------
+
+class TestForceUtf8Stdio:
+    """Windows에서 stdout이 cp949면 진행 메시지의 ✓ 출력이 UnicodeEncodeError로 죽는다."""
+
+    def test_reconfigures_both_streams_to_utf8(self):
+        class FakeStream:
+            def __init__(self):
+                self.calls = []
+
+            def reconfigure(self, **kwargs):
+                self.calls.append(kwargs)
+
+        out, err = FakeStream(), FakeStream()
+        with patch.object(sys, "stdout", out), patch.object(sys, "stderr", err):
+            ex.force_utf8_stdio()
+
+        for stream in (out, err):
+            assert stream.calls == [{"encoding": "utf-8", "errors": "replace"}]
+
+    def test_stream_without_reconfigure_does_not_raise(self):
+        class Bare:
+            pass
+
+        with patch.object(sys, "stdout", Bare()), patch.object(sys, "stderr", Bare()):
+            ex.force_utf8_stdio()  # 예외가 나면 실패
+
+
+# ---------------------------------------------------------------------------
 # progress_indicator (= 이전 Spinner)
 # ---------------------------------------------------------------------------
 
