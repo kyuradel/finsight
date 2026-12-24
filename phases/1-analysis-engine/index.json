@@ -1,0 +1,10 @@
+{
+  "project": "FinSight",
+  "phase": "1-analysis-engine",
+  "steps": [
+    { "step": 0, "name": "csv-parsing", "status": "pending" },
+    { "step": 1, "name": "llm-mapping", "status": "pending" },
+    { "step": 2, "name": "categorize", "status": "pending" },
+    { "step": 3, "name": "analysis-pipeline", "status": "pending" }
+  ]
+}

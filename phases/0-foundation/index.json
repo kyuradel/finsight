@@ -1,0 +1,9 @@
+{
+  "project": "FinSight",
+  "phase": "0-foundation",
+  "steps": [
+    { "step": 0, "name": "project-setup", "status": "pending" },
+    { "step": 1, "name": "db-schema", "status": "pending" },
+    { "step": 2, "name": "auth-flow", "status": "pending" }
+  ]
+}

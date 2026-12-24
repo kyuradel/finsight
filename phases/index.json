@@ -1,0 +1,8 @@
+{
+  "phases": [
+    { "dir": "0-foundation", "status": "pending" },
+    { "dir": "1-analysis-engine", "status": "pending" },
+    { "dir": "2-dashboard", "status": "pending" },
+    { "dir": "3-billing-deploy", "status": "pending" }
+  ]
+}

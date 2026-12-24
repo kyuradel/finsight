@@ -1,0 +1,10 @@
+{
+  "project": "FinSight",
+  "phase": "2-dashboard",
+  "steps": [
+    { "step": 0, "name": "dashboard-ui", "status": "pending" },
+    { "step": 1, "name": "insights", "status": "pending" },
+    { "step": 2, "name": "anomaly", "status": "pending" },
+    { "step": 3, "name": "category-edit", "status": "pending" }
+  ]
+}
