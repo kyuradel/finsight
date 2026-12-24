@@ -7,9 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run --mode integration"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.121.0",
     "next": "15.5.31",
     "react": "19.1.0",
     "react-dom": "19.1.0"
@@ -26,6 +29,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.5.31",
     "jsdom": "^29.1.1",
+    "supabase": "^3.8.0",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^5.1.2"

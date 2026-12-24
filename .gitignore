@@ -1,6 +1,9 @@
 node_modules/
 .next/
 out/
+
+# local env — 로컬 Supabase 키 포함. .env.example만 커밋한다.
+.env*.local
 next-env.d.ts
 tsconfig.tsbuildinfo
 
