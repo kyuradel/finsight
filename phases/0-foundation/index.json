@@ -2,8 +2,23 @@
   "project": "FinSight",
   "phase": "0-foundation",
   "steps": [
-    { "step": 0, "name": "project-setup", "status": "pending" },
-    { "step": 1, "name": "db-schema", "status": "pending" },
-    { "step": 2, "name": "auth-flow", "status": "pending" }
-  ]
+    {
+      "step": 0,
+      "name": "project-setup",
+      "status": "completed",
+      "started_at": "2026-12-24T10:01:07+0900",
+      "summary": "Next.js 15.5.31 + TS strict + Tailwind v4 스캐폴딩, UI_GUIDE 색상 토큰 전체를 CSS 변수로 정의(다크 2스코프) + @theme inline 연결, ThemeToggle + layout 인라인 스크립트로 플래시 없는 테마 복원, formatKRW/formatCompactKRW를 TDD로 구현(16 테스트), Vitest(jsdom) 설정"
+    },
+    {
+      "step": 1,
+      "name": "db-schema",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "auth-flow",
+      "status": "pending"
+    }
+  ],
+  "created_at": "2026-12-24T10:01:07+0900"
 }
