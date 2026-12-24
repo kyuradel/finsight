@@ -433,12 +433,19 @@ class TestInvokeClaude:
             output = executor._invoke_claude(step, preamble)
 
         cmd = mock_run.call_args[0][0]
-        assert cmd[0] == "claude"
+        # PATH의 claude는 Windows에서 .cmd 셰임이므로 경로로 해석해 넘긴다
+        assert Path(cmd[0]).stem.lower() == "claude"
         assert "-p" in cmd
         assert "--dangerously-skip-permissions" in cmd
         assert "--output-format" in cmd
-        assert "PREAMBLE" in cmd[-1]
-        assert "UI를 구현하세요" in cmd[-1]
+
+        # 프롬프트는 argv가 아니라 stdin으로 넘긴다.
+        # 이유: 가드레일(CLAUDE.md + docs 전체)만으로 30KB를 넘어
+        # Windows 명령줄 한계 32,767자에 걸린다.
+        prompt = mock_run.call_args[1]["input"]
+        assert "PREAMBLE" in prompt
+        assert "UI를 구현하세요" in prompt
+        assert not any("PREAMBLE" in str(a) for a in cmd)
 
     def test_saves_output_json(self, executor):
         mock_result = MagicMock(returncode=0, stdout='{"ok": true}', stderr="")

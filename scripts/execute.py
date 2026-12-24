@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -236,8 +237,13 @@ class StepExecutor:
             sys.exit(1)
 
         prompt = preamble + step_file.read_text(encoding="utf-8")
+        # PATH의 claude는 Windows에서 .cmd 셰임이라 CreateProcess가 찾지 못한다.
+        # 프롬프트는 argv가 아니라 stdin으로 넘긴다 — 가드레일만으로 30KB를 넘어
+        # Windows 명령줄 한계 32,767자에 걸린다.
+        claude_bin = shutil.which("claude") or "claude"
         result = subprocess.run(
-            ["claude", "-p", "--dangerously-skip-permissions", "--output-format", "json", prompt],
+            [claude_bin, "-p", "--dangerously-skip-permissions", "--output-format", "json"],
+            input=prompt,
             cwd=self._root, capture_output=True, text=True, timeout=1800,
             encoding="utf-8", errors="replace",
         )
