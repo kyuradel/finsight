@@ -21,7 +21,9 @@
     {
       "step": 2,
       "name": "auth-flow",
-      "status": "pending"
+      "status": "completed",
+      "started_at": "2026-12-24T10:21:09+0900",
+      "summary": "세션 갱신 전용 미들웨어(리다이렉트 없음, 정적 자산 제외, 현재 경로를 x-finsight-pathname 헤더로 전달) + 인증 가드는 (app)/layout.tsx 한 곳 — 미인증 시 /login?next=<경로>, 앱 셸(제품명·ThemeToggle·SignOutButton, 네비 비움), (auth)/login 페이지(Google OAuth 버튼만 프로덕션 경로, next 안내 문구에 '파일은 복구되지 않음' 포함), (auth)/callback route(exchangeCodeForSession → next 있으면 safeInternalPath, 없으면 resolveLandingPath: statements 0건이면 /upload), POST /api/auth/signout(303), dev 로그인은 isDevLoginEnabled 이중 게이트로 폼·서버액션 양쪽에서 검사하고 signUp으로 계정 생성(service role 없음), assertProductionEnv를 next.config.ts에서 호출해 프로덕션 빌드 실패 보장. 신규 파일: src/lib/{env,safe-redirect,landing,request-path}.ts, src/middleware.ts, src/components/{GoogleSignInButton,SignOutButton}.tsx, src/app/(auth)/{login/page.tsx,login/actions.ts,callback/route.ts}, src/app/(app)/{layout.tsx,dashboard/page.tsx}, src/app/api/auth/signout/route.ts. 내부 경로 리다이렉트 검증은 safeInternalPath 단 하나 — 결제 복귀(returnTo)도 이 함수를 재사용할 것. 테스트 57개(unit 4파일) + 통합 14개 통과."
     }
   ],
   "created_at": "2026-12-24T10:01:07+0900"
