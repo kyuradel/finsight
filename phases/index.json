@@ -1,8 +1,21 @@
 {
   "phases": [
-    { "dir": "0-foundation", "status": "pending" },
-    { "dir": "1-analysis-engine", "status": "pending" },
-    { "dir": "2-dashboard", "status": "pending" },
-    { "dir": "3-billing-deploy", "status": "pending" }
+    {
+      "dir": "0-foundation",
+      "status": "completed",
+      "completed_at": "2026-12-29T16:45:00+0900"
+    },
+    {
+      "dir": "1-analysis-engine",
+      "status": "pending"
+    },
+    {
+      "dir": "2-dashboard",
+      "status": "pending"
+    },
+    {
+      "dir": "3-billing-deploy",
+      "status": "pending"
+    }
   ]
 }

@@ -12,16 +12,20 @@
 |---|---|---|
 | 0-foundation | 0 `project-setup` | ✅ 완료 |
 | 0-foundation | 1 `db-schema` | ✅ 완료 |
-| 0-foundation | 2 `auth-flow` | ⏸ 실행 중 중단 (메모리 부족) |
+| 0-foundation | 2 `auth-flow` | ✅ 완료 |
 | 1-analysis-engine | 0~3 | 대기 |
 | 2-dashboard | 0~3 | 대기 |
 | 3-billing-deploy | 0~4 | 대기 |
 
-작업 브랜치는 `feat-0-foundation`. step 2가 만들다 만 파일들(`src/middleware.ts`, `src/lib/safe-redirect.ts`, `src/lib/env.ts`, `(auth)`/`(app)`/`api` 라우트 등)이 **커밋되지 않은 채** 작업 트리에 남아 있다. AC가 실행되기 전에 끊겼으므로 완성 여부는 검증되지 않았다.
+작업 브랜치는 `feat-0-foundation`. Phase 0은 세 step이 모두 커밋되어 있다.
 
-재개할 때 선택:
-- **깨끗하게 다시** — 미추적 파일을 지우고 `next.config.ts`를 되돌린 뒤 재실행. 권장.
-- **이어서** — 남은 파일을 세션이 읽고 완성. 검증 안 된 중간 산출물을 기반으로 삼게 된다.
+step 2는 실행기가 중단된 뒤 별도 세션에서 AC 4개(`lint`/`build`/`test` 57개/`test:integration` 14개)와
+프로덕션 빌드 가드 실패까지 검증한 뒤 `completed`로 기록했다. 그래서 `step2-output.json`만 없다 —
+실행기가 만드는 파일이기 때문이고, 없어도 재실행에 영향을 주지 않는다.
+
+`execute.py 0-foundation`을 다시 돌리면 pending step이 없으므로 곧바로 `_finalize`로 가고,
+거기서 `git add -A`가 **작업 트리의 무관한 파일까지 한 덧어리로 커밋한다.**
+Phase 1로 넘어가기 전에 `git status`가 깨끗한지 먼저 확인한다.
 
 ---
 
@@ -66,10 +70,10 @@ CSV를 거래로 바꾸고 분류까지. 여기서도 키 없이 fake로 전 구
 | 0 `billing` | Polar real/fake, 체크아웃 + 복귀 지점, 서명 검증 웹훅(멱등, `metadata.userId`만 신뢰), 설정 화면, Free 보관 정책 |
 | 1 `data-deletion` | 계정 삭제(`delete_own_account()` — 인자 없음), CASCADE 통합 확인, 설정 UI, 개인정보처리방침 |
 | 2 `landing` | 랜딩, `DashboardView` 추출 + `/demo` 샘플 대시보드, 데이터 취급 고지, 요금제 |
-| 3 `deploy` | 프로덕션 환경변수 가드(누락 = 빌드 실패), Vercel 설정, `docs/DEPLOY.md`, README, 실제 배포 |
-| 4 `hardening` | 보안 헤더, 로깅 유틸 + 전 라우트 횡단 교체, 횡단 가드 테스트 4종 |
+| 3 `hardening` | 보안 헤더, 로깅 유틸 + 전 라우트 횡단 교체, 횡단 가드 테스트 4종 |
+| 4 `deploy` | 프로덕션 환경변수 가드(누락 = 빌드 실패), Vercel 설정, `docs/DEPLOY.md`, README, 실제 배포 |
 
-`step4`를 마지막에 둔 이유: 횡단 점검이라 코드가 전부 있어야 의미가 있다. 앞당기면 점검할 대상이 없다.
+`hardening`이 `deploy`보다 앞에 오는 이유: 횡단 점검이라 코드가 전부 있어야 의미가 있지만, **배포 뒤로 밀면 안 된다.** 보안 헤더와 로그 정비가 없는 빌드가 첫 공개로 나가고, 더 나쁘게는 `deploy`가 외부 키 부재로 `blocked`되면 실행기가 즉시 중단해(`execute.py`는 blocked에서 `exit(2)`) 점검이 영원히 실행되지 않는다. 점검 대상은 `step0~2`까지로 이미 전부 갖춰진다 — `deploy`는 라우트를 하나도 만들지 않는다.
 
 ---
 
@@ -83,6 +87,8 @@ python scripts/execute.py 1-analysis-engine
 python scripts/execute.py 2-dashboard
 python scripts/execute.py 3-billing-deploy
 ```
+
+각 phase는 **직전 phase 브랜치 위에서 이어서 분기한다** — `execute.py`는 `feat-{phase}` 브랜치가 없으면 현재 HEAD에서 만든다. 그래서 다음 phase를 시작하기 전에 (1) 직전 phase 브랜치에 서 있는지, (2) `git status`가 깨끗한지 둘 다 확인한다. 커밋되지 않은 파일을 남겨두면 phase 완료 시 `_finalize`의 `git add -A`가 그것까지 한 덩어리로 커밋한다.
 
 `python3`가 아니라 `python`이다 — 이 머신에서 `python3`는 Microsoft Store 별칭이 잡혀 exit 49로 죽는다.
 
@@ -98,9 +104,9 @@ execute.py가 자동으로 하는 것: `feat-{phase}` 브랜치 생성, 가드�
 |---|---|
 | `0-foundation/step1`부터 | Docker Desktop 실행 (로컬 Supabase 스택) |
 | `3-billing-deploy/step3`까지 | 없음 — 외부 키 없이 fake로 전 구간이 돈다 (ADR-011) |
-| `3-billing-deploy/step3` | Supabase 프로젝트, Google OAuth 클라이언트, Anthropic 키, Polar 계정+제품+웹훅 secret, Vercel 연결 |
+| `3-billing-deploy/step4` | Supabase 프로젝트, Google OAuth 클라이언트, Anthropic 키, Polar 계정+제품+웹훅 secret, Vercel 연결 |
 
-`step3`는 키가 없으면 **`blocked`로 기록하고 중단한다.** 더미 값으로 통과시키지 않는다 — 프로덕션에서 fake가 돌면 가짜 분석 결과를 유료로 파는 상태가 되고, 그게 ADR-011이 인정한 가장 큰 위험이다. 그래서 프로덕션 빌드는 키 누락과 dev 로그인 활성화를 **둘 다 빌드 실패로** 막는다.
+`step4`(deploy)는 키가 없으면 **`blocked`로 기록하고 중단한다.** 더미 값으로 통과시키지 않는다 — 프로덕션에서 fake가 돌면 가짜 분석 결과를 유료로 파는 상태가 되고, 그게 ADR-011이 인정한 가장 큰 위험이다. 그래서 프로덕션 빌드는 키 누락과 dev 로그인 활성화를 **둘 다 빌드 실패로** 막는다.
 
 ---
 

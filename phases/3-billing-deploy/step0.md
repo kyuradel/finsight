@@ -96,6 +96,7 @@ export function getPolarService(): PolarService
 
 - `can(plan, 'fullHistory')`가 false인 사용자가 새 명세서를 업로드하면, **적재 성공 후** 그 사용자의 이전 `statements`를 삭제한다. CASCADE로 `transactions`와 `analyses`가 함께 지워진다. 해지 후 남아 있던 여러 건도 이 시점에 정리된다(ADR-013).
 - 삭제는 새 명세서 적재가 성공한 뒤에만 한다. 순서를 뒤집어서 "지웠는데 새 업로드가 실패"하는 상황을 만들지 마라.
+- **이 삭제는 업로드 사용량 집계에 영향을 주지 않는다.** 하루 업로드 상한은 `upload_events`(`1-analysis-engine/step1`)를 세며 명세서 생명주기와 분리되어 있다. 집계를 `statements` 기준으로 되돌리지 마라 — 이 정책과 맞물려 Free 사용자의 상한이 즉시 무력화된다.
 - 업로드 화면에서 **Free 사용자에게 업로드 전에 이 사실을 고지하고 확인을 받는다** (PRD "Free 보관 정책"). 조용히 지우지 마라.
 - 이 고지 화면이 두 번째 전환 순간이다(`docs/USER_FLOWS.md` S13). 고지와 함께 "보관하려면 Pro" 경로를 같이 제공하고, 거기서 시작한 결제는 `returnTo = /upload?upgraded=1`로 돌아온다. 고지를 막다른 길로 만들지 마라.
 
