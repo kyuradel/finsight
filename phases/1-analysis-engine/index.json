@@ -2,9 +2,28 @@
   "project": "FinSight",
   "phase": "1-analysis-engine",
   "steps": [
-    { "step": 0, "name": "csv-parsing", "status": "pending" },
-    { "step": 1, "name": "llm-mapping", "status": "pending" },
-    { "step": 2, "name": "categorize", "status": "pending" },
-    { "step": 3, "name": "analysis-pipeline", "status": "pending" }
-  ]
+    {
+      "step": 0,
+      "name": "csv-parsing",
+      "status": "completed",
+      "started_at": "2026-12-31T09:41:21+0900",
+      "summary": "src/services/csv에 순수 함수 CSV 레이어 추가 — decodeCsv(UTF-8 BOM/엄격 UTF-8→CP949 폴백), parseCsv(헤더 자동 탐색·꼬리 행 제거·MAX_ROWS 2000 상한), normalizeAmount/normalizeDate(금액은 문자열 유지, 괄호 음수→'-', 날짜 date-only 통일) + 합성 fixture 3종(UTF-8 BOM/EUC-KR/UTF-8)과 테스트 29개"
+    },
+    {
+      "step": 1,
+      "name": "llm-mapping",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "categorize",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "analysis-pipeline",
+      "status": "pending"
+    }
+  ],
+  "created_at": "2026-12-31T09:41:21+0900"
 }
