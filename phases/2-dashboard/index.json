@@ -21,7 +21,10 @@
     {
       "step": 2,
       "name": "anomaly",
-      "status": "pending"
+      "status": "completed",
+      "started_at": "2026-12-31T14:11:08+0900",
+      "summary": "lib/anomaly(순수 함수 탐지 — findDuplicateCharges는 merchantKey 재사용·묶음을 첫 건 기준 3일 창으로 제한해 할부 오탐 차단, findOutliers는 중앙값 기준·표본 10건 미만/중앙값 0이면 포기, 환불·0원은 양쪽 모두 제외, defaultDescriptions로 LLM 없는 기본 문장), money.ts에 금액 문자열 산술(wonAmount/compareAmounts/medianAmount/exceedsMultiple/amountMultiple — 전부 BigInt, 배수도 소수 없이 계산). AnthropicService.describeAnomalies 추가 — real은 claude-opus-5(ANOMALY_MODEL) + report_anomaly_descriptions 도구 강제, 탐지된 항목만 전송, 개수 불일치는 입력 순서로 맞추고 빈 자리는 기본 문장 / fake는 기본 문장 그대로. /api/analyze는 can(plan,'anomaly')일 때만 탐지→설명→analyses kind='anomaly' upsert(1행 유지), 설명 실패는 기본 문장으로 대체하고 200, Free는 403 없이 건너뜀. AnomalyPanel(Pro는 라벨+설명+거래, Free는 InsightList와 같은 잠금, 0건도 카드 유지, 경고색은 삼각 마크 채움에만·테두리는 잉크·라벨 동반)을 대시보드 인사이트 뒤에 배치. 테스트 400개 + 통합 19개 통과, 로컬 DB로 탐지→설명→저장 왕복 확인",
+      "completed_at": "2026-12-31T14:29:00+0900"
     },
     {
       "step": 3,

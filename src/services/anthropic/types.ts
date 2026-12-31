@@ -1,3 +1,4 @@
+import type { AnomalyFindings } from '@/lib/anomaly';
 import type { Category } from '@/types/category';
 
 /**
@@ -51,4 +52,12 @@ export interface AnthropicService {
 
   /** 한국어 문장 3~5개. 쓸 문장을 하나도 못 받으면 throw 한다. */
   generateInsights(input: InsightInput): Promise<string[]>;
+
+  /**
+   * 이미 끝난 탐지 결과에 설명 한 줄씩을 붙인다 (ADR-017: 판정은 코드가 한다).
+   * 거래 배열을 받을 자리가 없는 것이 설계다 — 탐지된 항목만 외부로 나간다.
+   *
+   * 반환 순서와 개수는 `[...duplicates, ...outliers]`와 같다. 입력이 비면 빈 배열이다.
+   */
+  describeAnomalies(input: AnomalyFindings): Promise<string[]>;
 }

@@ -155,6 +155,40 @@ describe('fake generateInsights — 집계로 조립한다', () => {
   });
 });
 
+describe('fake describeAnomalies — 템플릿으로 조립한다', () => {
+  const findings = {
+    duplicates: [
+      {
+        merchant: '배달의민족',
+        amount: '23000',
+        transactionIds: ['d1', 'd2'],
+        dates: ['2026-11-03', '2026-11-05'],
+      },
+    ],
+    outliers: [{ id: 'big', merchant: '가구점', amount: '880000', multiple: '88.0' }],
+  };
+
+  it('항목 하나당 문장 하나를 같은 순서로 돌려준다', async () => {
+    const lines = await fake.describeAnomalies(findings);
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('배달의민족');
+    expect(lines[1]).toContain('가구점');
+  });
+
+  it('숫자는 탐지 결과에서 가져온다', async () => {
+    const text = (await fake.describeAnomalies(findings)).join('\n');
+
+    expect(text).toContain('23,000원');
+    expect(text).toContain('880,000원');
+    expect(text).toContain('88.0배');
+  });
+
+  it('항목이 없으면 빈 배열이다', async () => {
+    await expect(fake.describeAnomalies({ duplicates: [], outliers: [] })).resolves.toEqual([]);
+  });
+});
+
 describe('fake mapColumns — 매핑 불가', () => {
   it('세 역할 중 하나라도 못 찾으면 throw 한다', async () => {
     await expect(fake.mapColumns(['이용일자', '가맹점명', '구분'], [])).rejects.toThrow();

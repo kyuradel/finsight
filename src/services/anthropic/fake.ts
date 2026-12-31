@@ -1,3 +1,4 @@
+import { defaultDescriptions, type AnomalyFindings } from '@/lib/anomaly';
 import { formatKRW } from '@/lib/format';
 import { FALLBACK_CATEGORY, type Category } from '@/types/category';
 
@@ -173,6 +174,12 @@ export function createFakeAnthropicService(): AnthropicService {
 
     async generateInsights(input: InsightInput): Promise<string[]> {
       return buildInsightLines(input);
+    },
+
+    // 탐지 결과를 그대로 템플릿에 끼운다. real이 실패했을 때 쓰는 문장과 같은 함수다 —
+    // 같은 자리를 메우는 문장이 두 벌이 되면 한쪽만 바뀐다.
+    async describeAnomalies(input: AnomalyFindings): Promise<string[]> {
+      return defaultDescriptions(input);
     },
   };
 }

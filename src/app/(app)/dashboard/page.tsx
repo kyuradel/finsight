@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import AnalysisProgress from '@/components/AnalysisProgress';
+import AnomalyPanel, { type AnomalyView } from '@/components/AnomalyPanel';
 import CategoryBars from '@/components/charts/CategoryBars';
 import CategoryShareBar from '@/components/charts/CategoryShareBar';
 import CategoryTable from '@/components/CategoryTable';
@@ -40,6 +41,41 @@ function readInsightLines(payload: unknown): string[] | null {
   const cleaned = lines.filter((line): line is string => typeof line === 'string');
 
   return cleaned.length > 0 ? cleaned : null;
+}
+
+function readStrings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/** 같은 이유로 탐지 결과도 모양을 검사한 뒤 꺼낸다. 깨진 항목은 통째로 버린다. */
+function readAnomalyView(payload: unknown): AnomalyView | null {
+  if (payload === null || typeof payload !== 'object') return null;
+
+  const { duplicates, outliers, descriptions } = payload as Record<string, unknown>;
+
+  return {
+    duplicates: (Array.isArray(duplicates) ? duplicates : []).flatMap((item) => {
+      const { merchant, amount, transactionIds, dates } = (item ?? {}) as Record<string, unknown>;
+      if (typeof merchant !== 'string' || typeof amount !== 'string') return [];
+
+      return [
+        {
+          merchant,
+          amount,
+          transactionIds: readStrings(transactionIds),
+          dates: readStrings(dates),
+        },
+      ];
+    }),
+    outliers: (Array.isArray(outliers) ? outliers : []).flatMap((item) => {
+      const { id, merchant, amount, multiple } = (item ?? {}) as Record<string, unknown>;
+      if (typeof id !== 'string' || typeof merchant !== 'string') return [];
+      if (typeof amount !== 'string' || typeof multiple !== 'string') return [];
+
+      return [{ id, merchant, amount, multiple }];
+    }),
+    descriptions: readStrings(descriptions),
+  };
 }
 
 export default async function DashboardPage({
@@ -140,7 +176,7 @@ export default async function DashboardPage({
     );
   }
 
-  const [{ data: transactionRows }, insight] = await Promise.all([
+  const [{ data: transactionRows }, insight, anomaly] = await Promise.all([
     supabase
       .from('transactions')
       .select('id, txn_date, merchant, amount::text, category')
@@ -155,6 +191,14 @@ export default async function DashboardPage({
           .select('payload')
           .eq('statement_id', selected.id)
           .eq('kind', 'insight')
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    can(plan, 'anomaly')
+      ? supabase
+          .from('analyses')
+          .select('payload')
+          .eq('statement_id', selected.id)
+          .eq('kind', 'anomaly')
           .maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
@@ -237,6 +281,8 @@ export default async function DashboardPage({
       {/* 전환은 결과를 본 직후에 일어난다 (USER_FLOWS H4). 잠긴 영역도 차트와 표 바로
           뒤, 자기 데이터를 다 본 자리에 둔다. */}
       <InsightList plan={plan} lines={readInsightLines(insight.data?.payload)} />
+
+      <AnomalyPanel plan={plan} findings={readAnomalyView(anomaly.data?.payload ?? null)} />
 
       <div className="space-y-4 rounded-lg border border-border bg-surface p-6">
         <h2 className="text-sm font-medium text-ink-muted">거래 내역</h2>

@@ -9,6 +9,12 @@ export const CLASSIFY_MODEL = 'claude-haiku-4-5';
 
 /**
  * 자연어 인사이트. 품질 차가 사용자에게 바로 드러나는데 분석당 1회뿐이라 상위 모델을
- * 써도 원가 영향이 작다. 탐지(ADR-017)는 LLM을 쓰지 않으므로 이 모델을 쓰지 않는다.
+ * 써도 원가 영향이 작다.
  */
 export const INSIGHT_MODEL = 'claude-opus-5';
+
+/**
+ * 이상 거래 설명. 탐지 자체는 LLM을 쓰지 않는다 (ADR-017) — 이 모델은 코드가 이미 찾아낸
+ * 항목에 문장을 붙이는 데에만 쓰이고, 분석당 1회뿐이다.
+ */
+export const ANOMALY_MODEL = 'claude-opus-5';

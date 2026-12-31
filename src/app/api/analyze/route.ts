@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { defaultDescriptions, findDuplicateCharges, findOutliers } from '@/lib/anomaly';
 import { can } from '@/lib/entitlements';
 import { userMessage } from '@/lib/errors';
 import { merchantKey, uniqueMerchants } from '@/lib/merchants';
@@ -12,8 +13,8 @@ import { isCategory, type Category } from '@/types/category';
 import type { Plan } from '@/types/db';
 
 /**
- * 분류 → (Pro) 인사이트. 이상거래 탐지는 다음 step에서 이 뒤에 붙는다 (ADR-015: 한 번의
- * 함수 실행 안에서 완주한다. 큐를 두지 않는다).
+ * 분류 → (Pro) 인사이트 → (Pro) 이상 거래 탐지 (ADR-015: 한 번의 함수 실행 안에서
+ * 완주한다. 큐를 두지 않는다).
  *
  * 소유권을 따로 검사하지 않는다 — 세션 클라이언트로만 읽으므로 남의 명세서는 0건으로 보이고,
  * 그 결과가 404다. 서버에서 user_id를 한 번 더 비교하면 RLS와 두 벌의 규칙이 생긴다.
@@ -31,7 +32,8 @@ const MESSAGES = {
  */
 const STALE_MS = 5 * 60 * 1000;
 
-type TransactionRow = { merchant: string; amount: string };
+/** 탐지(lib/anomaly)가 날짜와 식별자를 쓰므로 분류 때보다 두 컬럼을 더 읽는다. */
+type TransactionRow = { id: string; txn_date: string; merchant: string; amount: string };
 
 type CategoryTotal = { total: string; count: number };
 
@@ -124,7 +126,7 @@ export async function POST(request: Request) {
   // numeric을 그냥 select하면 부동소수점 숫자로 돌아온다. ::text 캐스트가 필수다 (types/db.ts).
   const { data: transactions } = await supabase
     .from('transactions')
-    .select('merchant, amount::text')
+    .select('id, txn_date, merchant, amount::text')
     .eq('statement_id', statementId);
 
   const rows = (transactions ?? []) as TransactionRow[];
@@ -231,7 +233,11 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   // 판정은 lib/entitlements.can 한 곳에서만 한다. 여기서 plan을 직접 비교하지 마라.
-  if (!can(profile?.plan as Plan, 'insights')) {
+  const plan = profile?.plan as Plan;
+  const insightsAllowed = can(plan, 'insights');
+  const anomalyAllowed = can(plan, 'anomaly');
+
+  if (!insightsAllowed && !anomalyAllowed) {
     // Free는 분류에서 끝난다 (USER_FLOWS 3절: categorized --> ready).
     await mark(supabase, statementId, 'ready');
 
@@ -240,49 +246,79 @@ export async function POST(request: Request) {
 
   await mark(supabase, statementId, 'analyzing');
 
-  const categoryTotals = Object.entries(byCategory)
-    .map(([category, entry]) => ({ category: category as Category, ...entry }))
-    .sort(byTotalDescending);
+  if (insightsAllowed) {
+    const categoryTotals = Object.entries(byCategory)
+      .map(([category, entry]) => ({ category: category as Category, ...entry }))
+      .sort(byTotalDescending);
 
-  // 거래가 아니라 가맹점 단위 집계를 넘긴다. 상위 몇 개까지 실제로 전송할지는
-  // 서비스 구현이 정한다 (services/anthropic/types.ts InsightInput).
-  const merchantTotals = [...groups.values()]
-    .map((group) => ({
-      merchant: group.names[0],
-      total: sumAmounts(group.rows),
-      count: group.rows.length,
-    }))
-    .sort(byTotalDescending);
+    // 거래가 아니라 가맹점 단위 집계를 넘긴다. 상위 몇 개까지 실제로 전송할지는
+    // 서비스 구현이 정한다 (services/anthropic/types.ts InsightInput).
+    const merchantTotals = [...groups.values()]
+      .map((group) => ({
+        merchant: group.names[0],
+        total: sumAmounts(group.rows),
+        count: group.rows.length,
+      }))
+      .sort(byTotalDescending);
 
-  let lines: string[];
-  try {
-    lines = await getAnthropicService().generateInsights({
-      byCategory: categoryTotals,
-      totalAmount: sumAmounts(rows.map((row) => row.amount)),
-      transactionCount: rows.length,
-      periodStart: statement.period_start ?? '',
-      periodEnd: statement.period_end ?? '',
-      topMerchants: merchantTotals,
-    });
-  } catch {
-    // 인사이트 한 번의 실패가 화면 전체를 막지 않는다. 분류 결과는 이미 저장되어 있고,
-    // 인사이트 영역만 재시도 상태가 된다 (USER_FLOWS 3절).
-    const error = userMessage('INSIGHT_FAILED');
-    await mark(supabase, statementId, 'insight_failed', error);
+    let lines: string[];
+    try {
+      lines = await getAnthropicService().generateInsights({
+        byCategory: categoryTotals,
+        totalAmount: sumAmounts(rows.map((row) => row.amount)),
+        transactionCount: rows.length,
+        periodStart: statement.period_start ?? '',
+        periodEnd: statement.period_end ?? '',
+        topMerchants: merchantTotals,
+      });
+    } catch {
+      // 인사이트 한 번의 실패가 화면 전체를 막지 않는다. 분류 결과는 이미 저장되어 있고,
+      // 인사이트 영역만 재시도 상태가 된다 (USER_FLOWS 3절).
+      const error = userMessage('INSIGHT_FAILED');
+      await mark(supabase, statementId, 'insight_failed', error);
 
-    return NextResponse.json({ status: 'insight_failed', error, ...summary });
+      return NextResponse.json({ status: 'insight_failed', error, ...summary });
+    }
+
+    // 호출할 때마다 행을 쌓지 않는다. (statement_id, kind) 유니크 제약이 받는다.
+    await supabase.from('analyses').upsert(
+      {
+        statement_id: statementId,
+        user_id: user.id,
+        kind: 'insight',
+        payload: { lines },
+      },
+      { onConflict: 'statement_id,kind' },
+    );
   }
 
-  // 호출할 때마다 행을 쌓지 않는다. (statement_id, kind) 유니크 제약이 받는다.
-  await supabase.from('analyses').upsert(
-    {
-      statement_id: statementId,
-      user_id: user.id,
-      kind: 'insight',
-      payload: { lines },
-    },
-    { onConflict: 'statement_id,kind' },
-  );
+  if (anomalyAllowed) {
+    // 판정은 LLM이 아니라 코드가 한다 (ADR-017). 같은 명세서를 두 번 분석하면 같은
+    // 경고가 나와야 하므로, 이 결과는 요청 시점이나 모델 응답에 좌우되지 않는다.
+    const findings = {
+      duplicates: findDuplicateCharges(rows),
+      outliers: findOutliers(rows),
+    };
+
+    let descriptions: string[];
+    try {
+      descriptions = await getAnthropicService().describeAnomalies(findings);
+    } catch {
+      // 설명이 비어도 탐지 결과 자체는 표시되어야 한다. 문장 생성 한 번의 실패로
+      // 이미 확정된 경고를 숨기지 않는다.
+      descriptions = defaultDescriptions(findings);
+    }
+
+    await supabase.from('analyses').upsert(
+      {
+        statement_id: statementId,
+        user_id: user.id,
+        kind: 'anomaly',
+        payload: { ...findings, descriptions },
+      },
+      { onConflict: 'statement_id,kind' },
+    );
+  }
 
   await mark(supabase, statementId, 'ready');
 
