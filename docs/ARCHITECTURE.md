@@ -86,10 +86,12 @@ transactions      id, statement_id, user_id, txn_date, merchant, amount, categor
                   raw_date, raw_merchant, raw_amount, created_at
 analyses          id, statement_id, user_id, kind ('insight'|'anomaly'), payload (jsonb), created_at
 merchant_rules    id, user_id, merchant_key, category, created_at
+upload_events     id, user_id, created_at
 ```
 
 규칙:
-- `statements`, `transactions`, `analyses`, `merchant_rules` 전부 `user_id` 기준 RLS 활성화. 정책은 `auth.uid() = user_id`.
+- `statements`, `transactions`, `analyses`, `merchant_rules`, `upload_events` 전부 `user_id` 기준 RLS 활성화. 정책은 `auth.uid() = user_id`.
+- `upload_events`는 24시간 업로드 상한의 유일한 근거다. **SELECT·INSERT 정책만 두고 UPDATE·DELETE는 두지 않는다** — 사용자가 자기 사용량 기록을 지울 수 있으면 상한이 상한이 아니다. `statements` 행을 세지 않는 이유는 Free 보관 정책이 이전 명세서를 지워서 집계가 상한에 닿지 못하기 때문이다.
 - `transactions`, `analyses`는 `statement_id`에 `ON DELETE CASCADE`. 명세서 삭제 = 하위 데이터 전부 삭제.
 - `merchant_rules`는 명세서에 매달리지 않는다. `(user_id, merchant_key)` 유니크, 계정 삭제 시에만 함께 지워진다. `merchant_key`는 정규화된 가맹점명이다.
 - `transactions`의 `raw_*` 세 컬럼은 CSV 원본 행의 문자열을 그대로 담는다. 원본 파일을 저장하지 않으므로(ADR-016) 수동 재매핑의 입력은 이 값들이다.
