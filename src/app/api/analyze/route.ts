@@ -295,9 +295,16 @@ export async function POST(request: Request) {
   if (anomalyAllowed) {
     // 판정은 LLM이 아니라 코드가 한다 (ADR-017). 같은 명세서를 두 번 분석하면 같은
     // 경고가 나와야 하므로, 이 결과는 요청 시점이나 모델 응답에 좌우되지 않는다.
+    // 이상치는 같은 카테고리 중앙값 기준이다 (ADR-017). 분류 결과를 거래에 붙여서
+    // 넘기지 않으면 전부 한 묶음이 되어 전체 중앙값으로 판정된다.
+    const categorized = rows.map((row) => ({
+      ...row,
+      category: resolved.get(merchantKey(row.merchant)) ?? null,
+    }));
+
     const findings = {
       duplicates: findDuplicateCharges(rows),
-      outliers: findOutliers(rows),
+      outliers: findOutliers(categorized),
     };
 
     let descriptions: string[];

@@ -4,18 +4,32 @@ import {
   defaultDescriptions,
   findDuplicateCharges,
   findOutliers,
+  OUTLIER_MIN_AMOUNT,
   OUTLIER_MIN_SAMPLE,
   type Txn,
 } from '@/lib/anomaly';
+import type { Category } from '@/types/category';
 
-function txn(id: string, date: string, merchant: string, amount: string): Txn {
-  return { id, txn_date: date, merchant, amount };
+function txn(
+  id: string,
+  date: string,
+  merchant: string,
+  amount: string,
+  category?: Category,
+): Txn {
+  return { id, txn_date: date, merchant, amount, category };
 }
 
 /** 금액이 같은 평범한 거래 n건. 중앙값 표본을 만드는 용도라 가맹점은 전부 다르다. */
-function routine(count: number, amount = '10000'): Txn[] {
+function routine(count: number, amount = '10000', category?: Category): Txn[] {
   return Array.from({ length: count }, (_, index) =>
-    txn(`r${index}`, `2026-11-${String(index + 1).padStart(2, '0')}`, `가맹점${index}`, amount),
+    txn(
+      `r${index}`,
+      `2026-11-${String(index + 1).padStart(2, '0')}`,
+      `가맹점${index}`,
+      amount,
+      category,
+    ),
   );
 }
 
@@ -207,6 +221,63 @@ describe('findOutliers — 표본', () => {
   });
 });
 
+describe('findOutliers — 금액 하한 (ADR-017)', () => {
+  // 하한이 없으면 2,000원 커피를 주로 쓰는 사용자에게 15,000원 점심이 이상 거래로 뜬다.
+  // 배수와 절대 금액 두 조건을 모두 만족해야 하는 이유가 이것이다.
+  it('중앙값의 5배를 넘어도 5만원 이하면 잡지 않는다', () => {
+    const txns = [...routine(9, '2000'), txn('lunch', '2026-11-20', '백반집', '15000')];
+
+    expect(OUTLIER_MIN_AMOUNT).toBe('50000');
+    expect(findOutliers(txns)).toEqual([]);
+  });
+
+  it('5만원을 넘고 배수도 넘으면 잡는다', () => {
+    const txns = [...routine(9, '2000'), txn('big', '2026-11-20', '가구점', '51000')];
+
+    expect(idsOf(findOutliers(txns))).toEqual(['big']);
+  });
+
+  it('하한과 정확히 같은 금액은 잡지 않는다', () => {
+    const txns = [...routine(9, '2000'), txn('edge', '2026-11-20', '가구점', '50000')];
+
+    expect(findOutliers(txns)).toEqual([]);
+  });
+});
+
+describe('findOutliers — 카테고리별 중앙값 (ADR-017)', () => {
+  // 의료비 30만원은 식비 중앙값 기준으로는 이상치지만 의료 중앙값 기준으로는 평범하다.
+  // 전체 중앙값 하나로 판정하면 카테고리 특성이 비싼 쪽이 매달 경고로 뜬다.
+  it('같은 카테고리의 중앙값으로만 판정한다', () => {
+    const txns = [
+      ...routine(10, '3000', '식비'),
+      ...routine(10, '200000', '의료·건강').map((item) => ({ ...item, id: `m${item.id}` })),
+    ];
+
+    expect(findOutliers(txns)).toEqual([]);
+  });
+
+  it('자기 카테고리 안에서 튀는 건만 잡는다', () => {
+    const txns = [
+      ...routine(10, '3000', '식비'),
+      ...routine(10, '200000', '의료·건강').map((item) => ({ ...item, id: `m${item.id}` })),
+      txn('surgery', '2026-11-25', '대학병원', '1500000', '의료·건강'),
+    ];
+
+    expect(idsOf(findOutliers(txns))).toEqual(['surgery']);
+  });
+
+  // 중앙값이 한두 건에 좌우되지 않게 하는 보호가 카테고리 단위로도 걸려야 한다.
+  it('카테고리 표본이 10건 미만이면 그 카테고리는 탐지하지 않는다', () => {
+    const txns = [
+      ...routine(10, '3000', '식비'),
+      txn('h1', '2026-11-21', '약국', '12000', '의료·건강'),
+      txn('h2', '2026-11-22', '대학병원', '900000', '의료·건강'),
+    ];
+
+    expect(findOutliers(txns)).toEqual([]);
+  });
+});
+
 describe('findOutliers — 판정', () => {
   // 평균이었다면 놓치는 입력이다. 정상 9건의 합이 80,000보다 크므로 5×평균(85,000)이
   // 이상치보다 높아진다. 중앙값(10,000)의 5배는 50,000이라 잡힌다.
@@ -226,9 +297,12 @@ describe('findOutliers — 판정', () => {
     expect(findOutliers(txns)).toEqual([]);
   });
 
+  // 하한(5만원)과 배수를 가르는 입력이다. 중앙값 20,000 기준으로 80,000은 4배라서
+  // threshold 5에서는 안 잡히고 3에서는 잡히며, 5만원 하한은 양쪽 모두 통과한다.
   it('threshold를 낮추면 더 많이 잡힌다', () => {
-    const txns = [...routine(9), txn('big', '2026-11-20', '가구점', '50000')];
+    const txns = [...routine(9, '20000'), txn('big', '2026-11-20', '가구점', '80000')];
 
+    expect(findOutliers(txns)).toEqual([]);
     expect(idsOf(findOutliers(txns, 3))).toEqual(['big']);
   });
 
