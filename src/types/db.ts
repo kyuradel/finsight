@@ -8,6 +8,7 @@
 // 캐스트해서 아래 타입과 맞춘다 — rls.integration.test.ts가 이 동작을 고정한다.
 
 import type { ColumnMapping } from '@/services/anthropic/types';
+import type { Category } from '@/types/category';
 
 export type Plan = 'free' | 'pro';
 
@@ -61,12 +62,21 @@ export type Transaction = {
   merchant: string;
   /** numeric → 문자열. 음수(환불)와 '0'은 정상 값이다. */
   amount: string;
-  /** null = 미분류. */
-  category: string | null;
+  /** null = 미분류. 값은 8개 열거형뿐이다 (src/types/category.ts). */
+  category: Category | null;
   // CSV 원본 행의 문자열 그대로. 원본 파일을 저장하지 않으므로(ADR-016) 수동 재매핑의 입력이다.
   raw_date: string | null;
   raw_merchant: string | null;
   raw_amount: string | null;
+  created_at: string;
+};
+
+export type MerchantRule = {
+  id: string;
+  user_id: string;
+  /** 정규화된 가맹점명 (src/lib/merchants.ts merchantKey). */
+  merchant_key: string;
+  category: Category;
   created_at: string;
 };
 

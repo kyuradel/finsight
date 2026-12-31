@@ -1,3 +1,5 @@
+import type { Category } from '@/types/category';
+
 /**
  * CSV에서 날짜·가맹점·금액 컬럼이 몇 번째 열인지. 0-based 인덱스다.
  *
@@ -11,7 +13,22 @@ export type ColumnMapping = {
   amount: number;
 };
 
+/**
+ * 분류 결과. 맵만 돌려주지 않는 이유: 분류에 실패한 가맹점도 '기타'로 담기므로,
+ * 맵만 보면 "모르겠다"와 "호출이 실패했다"가 구분되지 않는다. 100개가 조용히 '기타'가
+ * 되면 사용자에게는 분류 품질 문제로 보이고 실패한 사실은 어디에도 남지 않는다.
+ */
+export type MerchantClassification = {
+  /** 입력의 모든 가맹점명이 반드시 키로 존재한다. */
+  categories: Record<string, Category>;
+  /** 재시도까지 실패해 '기타'로 둔 가맹점 수. 0이면 전부 모델이 판정한 값이다. */
+  unclassified: number;
+};
+
 export interface AnthropicService {
   /** 헤더와 샘플 행만 보고 컬럼을 식별한다. 식별하지 못하면 throw 한다. */
   mapColumns(headers: string[], sampleRows: string[][]): Promise<ColumnMapping>;
+
+  /** 고유 가맹점명만 받는다 (ADR-006). 거래 배열을 넘기지 마라. */
+  classifyMerchants(merchants: string[]): Promise<MerchantClassification>;
 }

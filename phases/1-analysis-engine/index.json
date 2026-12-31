@@ -21,7 +21,10 @@
     {
       "step": 2,
       "name": "categorize",
-      "status": "pending"
+      "status": "completed",
+      "started_at": "2026-12-31T10:09:38+0900",
+      "summary": "카테고리 8개 상수(types/category.ts)와 lib/merchants(공백·대소문자 정규화 중복제거, merchantKey)·lib/money(문자열 금액 합산), AnthropicService.classifyMerchants real(100개 배치·도구사용·열거형 검증·배치 단위 재시도 후 부분 실패 건수 반환)/fake(키워드 사전), merchant_rules 테이블(RLS 4종 + transactions.category 체크 제약), POST /api/analyze(규칙 선매칭 → 남은 고유 가맹점만 분류 → 가맹점당 1회 UPDATE → byCategory 문자열 집계, 멱등). 테스트 200개 + 통합 19개 통과",
+      "completed_at": "2026-12-31T10:21:00+0900"
     },
     {
       "step": 3,

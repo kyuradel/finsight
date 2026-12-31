@@ -7,12 +7,26 @@ import { describe, expect, it } from 'vitest';
 import { createFakeAnthropicService } from '@/services/anthropic/fake';
 import { decodeCsv } from '@/services/csv/decode';
 import { parseCsv } from '@/services/csv/parse';
+import { CATEGORIES } from '@/types/category';
 
 const fake = createFakeAnthropicService();
 
-function headersOf(name: string): string[] {
+const FIXTURES = ['issuer-a.csv', 'issuer-b.csv', 'issuer-c.csv'] as const;
+
+function tableOf(name: string) {
   const path = join(process.cwd(), 'src/services/csv/__fixtures__', name);
-  return parseCsv(decodeCsv(readFileSync(path))).headers;
+  return parseCsv(decodeCsv(readFileSync(path)));
+}
+
+function headersOf(name: string): string[] {
+  return tableOf(name).headers;
+}
+
+/** fixture 3종 모두 가맹점명은 1번 열이다 (위 mapColumns 테스트가 고정한다). */
+function merchantsOf(name: string): string[] {
+  return tableOf(name)
+    .rows.map((row) => row[1] ?? '')
+    .filter((merchant) => merchant.trim() !== '');
 }
 
 describe('fake mapColumns — fixture 헤더', () => {
@@ -35,6 +49,55 @@ describe('fake mapColumns — fixture 헤더', () => {
     const mapping = await fake.mapColumns(['구분', '이용금액', '가맹점명', '이용일자'], []);
 
     expect(mapping).toEqual({ date: 3, merchant: 2, amount: 1 });
+  });
+});
+
+describe('fake classifyMerchants — fixture 가맹점', () => {
+  it.each(FIXTURES)('%s의 모든 가맹점이 결과에 들어있다', async (file) => {
+    const merchants = merchantsOf(file);
+    const { categories } = await fake.classifyMerchants(merchants);
+
+    for (const merchant of merchants) {
+      expect(categories[merchant]).toBeDefined();
+      expect(CATEGORIES).toContain(categories[merchant]);
+    }
+  });
+
+  it.each(FIXTURES)('%s는 부분 실패 없이 끝난다', async (file) => {
+    const { unclassified } = await fake.classifyMerchants(merchantsOf(file));
+
+    expect(unclassified).toBe(0);
+  });
+});
+
+describe('fake classifyMerchants — 분류', () => {
+  it('키워드 사전으로 카테고리를 고른다', async () => {
+    const { categories } = await fake.classifyMerchants([
+      '스타벅스 강남점',
+      '서울교통공사',
+      '행복약국 역삼점',
+      '통신요금 자동이체',
+    ]);
+
+    expect(categories).toEqual({
+      '스타벅스 강남점': '카페·간식',
+      서울교통공사: '교통',
+      '행복약국 역삼점': '의료·건강',
+      '통신요금 자동이체': '주거·통신',
+    });
+  });
+
+  it('사전에 없으면 기타로 둔다', async () => {
+    const { categories } = await fake.classifyMerchants(['네이버페이 충전']);
+
+    expect(categories['네이버페이 충전']).toBe('기타');
+  });
+
+  it('빈 입력은 빈 결과다', async () => {
+    await expect(fake.classifyMerchants([])).resolves.toEqual({
+      categories: {},
+      unclassified: 0,
+    });
   });
 });
 
