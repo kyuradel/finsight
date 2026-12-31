@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { userMessage } from '@/lib/errors';
 import { DAILY_UPLOAD_LIMIT, RATE_LIMIT_WINDOW_MS, isOverDailyLimit } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
 import { getAnthropicService } from '@/services/anthropic';
@@ -18,24 +19,19 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 // 차트 축이 무너진다. date-only 문자열끼리 비교한다 — Date로 바꾸면 UTC/KST에서 하루가 밀린다.
 const MIN_TXN_DATE = '1990-01-01';
 
+// 사용자에게 보이는 실패 사유는 src/lib/errors.ts가 정본이다. 여기 남은 둘은
+// 그 카탈로그에 코드가 없는 적재 고유의 실패다.
 const MESSAGES = {
   unauthorized: '로그인이 필요합니다.',
-  notCsv: 'CSV 파일만 올릴 수 있습니다.',
-  tooLarge: '파일이 5MB를 넘습니다. 기간을 나눠 다시 받아 주세요.',
-  decodeFailed: '파일을 읽을 수 없습니다. 카드사에서 CSV 형식으로 다시 내려받아 주세요.',
-  noHeader: '표의 머리글을 찾지 못했습니다. 카드사에서 CSV 형식으로 다시 내려받아 주세요.',
-  tooManyRows: '거래가 너무 많습니다. 기간을 나눠 업로드해 주세요.',
-  mappingFailed: '컬럼을 자동으로 찾지 못했습니다. 날짜·가맹점·금액 컬럼을 직접 지정해 주세요.',
   invalidMapping: '지정한 컬럼이 올바르지 않습니다. 다시 선택해 주세요.',
-  noValidRows: '읽을 수 있는 거래가 없습니다. 컬럼 지정이 맞는지 확인해 주세요.',
   saveFailed: '거래를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.',
 } as const;
 
 function parseFailureMessage(error: unknown): string {
   const code = error instanceof Error ? error.message : '';
-  if (code === 'DECODE_FAILED') return MESSAGES.decodeFailed;
-  if (code === 'TOO_MANY_ROWS') return MESSAGES.tooManyRows;
-  return MESSAGES.noHeader;
+  if (code === 'DECODE_FAILED') return userMessage('DECODE_FAILED');
+  if (code === 'TOO_MANY_ROWS') return userMessage('TOO_MANY_ROWS');
+  return userMessage('NO_HEADER');
 }
 
 /** 오늘로부터 1년 뒤. 경계가 1년이라 서버(UTC)와 사용자(KST)의 하루 차이는 판정을 바꾸지 않는다. */
@@ -49,7 +45,7 @@ function maxTxnDate(): string {
 
 /** 상한에 걸린 사용자가 언제 다시 시도할 수 있는지. 창에서 가장 오래된 기록이 먼저 빠진다. */
 function retryHint(oldest: string | undefined): string {
-  if (!oldest) return '잠시 후 다시 시도해 주세요.';
+  if (!oldest) return userMessage('RATE_LIMITED');
 
   const when = new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul',
@@ -57,7 +53,7 @@ function retryHint(oldest: string | undefined): string {
     timeStyle: 'short',
   }).format(new Date(new Date(oldest).getTime() + RATE_LIMIT_WINDOW_MS));
 
-  return `${when} 이후에 다시 시도할 수 있습니다.`;
+  return userMessage('RATE_LIMITED', { when });
 }
 
 type Db = Awaited<ReturnType<typeof createClient>>;
@@ -67,9 +63,14 @@ async function markStatement(
   statementId: string,
   status: StatementStatus,
   error: string | null = null,
+  patch: Record<string, unknown> = {},
 ): Promise<void> {
   // 에러만 던지고 상태를 남기지 않으면 사용자가 새로고침했을 때 화면이 무슨 일이 있었는지 모른다.
-  await supabase.from('statements').update({ status, error }).eq('id', statementId);
+  // updated_at은 전이마다 갱신한다 — 멈춘 분석의 재시작 허용 기준이다.
+  await supabase
+    .from('statements')
+    .update({ status, error, updated_at: new Date().toISOString(), ...patch })
+    .eq('id', statementId);
 }
 
 export async function POST(request: Request) {
@@ -85,17 +86,17 @@ export async function POST(request: Request) {
   // 선언된 크기로 먼저 거른다. 전체를 메모리에 올린 다음 재면 상한의 의미가 없다.
   const declaredBytes = Number(request.headers.get('content-length'));
   if (Number.isFinite(declaredBytes) && declaredBytes > MAX_FILE_BYTES) {
-    return NextResponse.json({ error: MESSAGES.tooLarge }, { status: 400 });
+    return NextResponse.json({ error: userMessage('FILE_TOO_LARGE') }, { status: 400 });
   }
 
   const form = await request.formData();
   const file = form.get('file');
 
   if (!(file instanceof File) || !file.name.toLowerCase().endsWith('.csv')) {
-    return NextResponse.json({ error: MESSAGES.notCsv }, { status: 400 });
+    return NextResponse.json({ error: userMessage('FILE_NOT_CSV') }, { status: 400 });
   }
   if (file.size > MAX_FILE_BYTES) {
-    return NextResponse.json({ error: MESSAGES.tooLarge }, { status: 400 });
+    return NextResponse.json({ error: userMessage('FILE_TOO_LARGE') }, { status: 400 });
   }
 
   const submittedMapping = form.get('mapping');
@@ -122,10 +123,7 @@ export async function POST(request: Request) {
     .limit(DAILY_UPLOAD_LIMIT + 1);
 
   if (isOverDailyLimit(events?.length ?? 0)) {
-    return NextResponse.json(
-      { error: `하루 업로드 한도에 도달했습니다. ${retryHint(events?.[0]?.created_at)}` },
-      { status: 429 },
-    );
+    return NextResponse.json({ error: retryHint(events?.[0]?.created_at) }, { status: 429 });
   }
 
   // 행을 먼저 만든다. 상태 기계가 `[*] --> parsing`으로 시작하므로, 행이 없으면
@@ -159,7 +157,9 @@ export async function POST(request: Request) {
     try {
       mapping = validateColumnMapping(requestedMapping, table.headers.length);
     } catch {
-      await markStatement(supabase, statementId, 'mapping_failed', MESSAGES.invalidMapping);
+      await markStatement(supabase, statementId, 'mapping_failed', MESSAGES.invalidMapping, {
+        csv_headers: table.headers,
+      });
 
       return NextResponse.json(
         {
@@ -172,19 +172,20 @@ export async function POST(request: Request) {
       );
     }
   } else {
-    await markStatement(supabase, statementId, 'mapping');
+    // 머리글을 여기서 저장해 둔다. 매핑이 실패해도 수동 재매핑 드롭다운의 입력이 남는다.
+    await markStatement(supabase, statementId, 'mapping', null, { csv_headers: table.headers });
 
     try {
       mapping = await getAnthropicService().mapColumns(table.headers, table.rows.slice(0, 3));
     } catch {
-      await markStatement(supabase, statementId, 'mapping_failed', MESSAGES.mappingFailed);
+      await markStatement(supabase, statementId, 'mapping_failed', userMessage('MAPPING_FAILED'));
 
       return NextResponse.json(
         {
           statementId,
           status: 'mapping_failed',
           headers: table.headers,
-          error: MESSAGES.mappingFailed,
+          error: userMessage('MAPPING_FAILED'),
         },
         { status: 422 },
       );
@@ -230,7 +231,11 @@ export async function POST(request: Request) {
   }
 
   if (rows.length === 0) {
-    await markStatement(supabase, statementId, 'no_valid_rows', MESSAGES.noValidRows);
+    await markStatement(supabase, statementId, 'no_valid_rows', userMessage('NO_VALID_ROWS'), {
+      column_mapping: mapping,
+      csv_headers: table.headers,
+      skipped_rows: skipped,
+    });
 
     return NextResponse.json(
       {
@@ -240,7 +245,7 @@ export async function POST(request: Request) {
         headers: table.headers,
         inserted: 0,
         skipped,
-        error: MESSAGES.noValidRows,
+        error: userMessage('NO_VALID_ROWS'),
       },
       { status: 400 },
     );
@@ -255,16 +260,13 @@ export async function POST(request: Request) {
 
   const dates = rows.map((row) => row.txn_date as string).sort();
 
-  await supabase
-    .from('statements')
-    .update({
-      status: 'mapped',
-      error: null,
-      column_mapping: mapping,
-      period_start: dates[0],
-      period_end: dates[dates.length - 1],
-    })
-    .eq('id', statementId);
+  await markStatement(supabase, statementId, 'mapped', null, {
+    column_mapping: mapping,
+    csv_headers: table.headers,
+    skipped_rows: skipped,
+    period_start: dates[0],
+    period_end: dates[dates.length - 1],
+  });
 
   return NextResponse.json({
     statementId,

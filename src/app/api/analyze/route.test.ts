@@ -11,16 +11,30 @@ type Row = { merchant: string; amount: string };
 
 type Scenario = {
   user: { id: string } | null;
+  statement: { status: string; updated_at: string } | null;
+  /** 조건부 UPDATE가 행을 잡았는지. false면 다른 요청이 먼저 가져간 것이다. */
+  claimed: boolean;
   transactions: Row[];
   rules: { merchant_key: string; category: string }[];
 };
 
-const scenario: Scenario = { user: { id: 'user-1' }, transactions: [], rules: [] };
+const scenario: Scenario = {
+  user: { id: 'user-1' },
+  statement: { status: 'mapped', updated_at: new Date().toISOString() },
+  claimed: true,
+  transactions: [],
+  rules: [],
+};
 const calls: Call[] = [];
 
 function resolve(table: string, ops: Op[]): unknown {
   const names = ops.map((op) => op.name);
 
+  if (table === 'statements') {
+    return names.includes('update')
+      ? { data: scenario.claimed ? [{ id: 'stmt-1' }] : [], error: null }
+      : { data: scenario.statement, error: null };
+  }
   if (table === 'transactions' && names.includes('select')) {
     return { data: scenario.transactions, error: null };
   }
@@ -82,6 +96,16 @@ function argsOf(call: Call, op: string): unknown[] {
   return call.ops.find((candidate) => candidate.name === op)!.args;
 }
 
+function statementUpdates(): Record<string, unknown>[] {
+  return callsFor('statements', 'update').map(
+    (call) => argsOf(call, 'update')[0] as Record<string, unknown>,
+  );
+}
+
+function minutesAgo(minutes: number): string {
+  return new Date(Date.now() - minutes * 60 * 1000).toISOString();
+}
+
 /** 거래 1000건, 고유 가맹점 50개. ADR-006이 지켜지는지 보는 입력이다. */
 function manyTransactions(): Row[] {
   return Array.from({ length: 1000 }, (_, index) => ({
@@ -101,6 +125,8 @@ function classifyAll(category: string) {
 beforeEach(() => {
   calls.length = 0;
   scenario.user = { id: 'user-1' };
+  scenario.statement = { status: 'mapped', updated_at: new Date().toISOString() };
+  scenario.claimed = true;
   scenario.transactions = [];
   scenario.rules = [];
   classifyMerchants.mockReset();
@@ -136,6 +162,133 @@ describe('POST /api/analyze — 거부', () => {
     const response = await post({ statementId: 'stmt-없음' });
 
     expect(response.status).toBe(404);
+    expect(classifyMerchants).not.toHaveBeenCalled();
+  });
+
+  it('명세서가 없으면 404 — RLS가 남의 명세서를 여기로 떨어뜨린다', async () => {
+    scenario.statement = null;
+
+    const response = await post({ statementId: 'stmt-남의것' });
+
+    expect(response.status).toBe(404);
+    expect(classifyMerchants).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 동시 실행 가드 — 라우트는 멱등이지만 비용은 멱등하지 않다
+// ---------------------------------------------------------------------------
+
+describe('POST /api/analyze — 동시 실행 가드', () => {
+  it('이미 analyzing이면 LLM을 호출하지 않고 현재 상태를 돌려준다', async () => {
+    scenario.statement = { status: 'analyzing', updated_at: minutesAgo(1) };
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+
+    const response = await post({ statementId: 'stmt-1' });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'analyzing' });
+    expect(classifyMerchants).not.toHaveBeenCalled();
+  });
+
+  it('이미 categorizing이어도 마찬가지다', async () => {
+    scenario.statement = { status: 'categorizing', updated_at: minutesAgo(2) };
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+
+    await post({ statementId: 'stmt-1' });
+
+    expect(classifyMerchants).not.toHaveBeenCalled();
+  });
+
+  it('진행 상태로 들어간 지 5분이 지났으면 재시작을 허용한다', async () => {
+    scenario.statement = { status: 'categorizing', updated_at: minutesAgo(6) };
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+
+    const response = await post({ statementId: 'stmt-1' });
+
+    expect(response.status).toBe(200);
+    expect(classifyMerchants).toHaveBeenCalledTimes(1);
+  });
+
+  it('단계 진입 UPDATE에 방금 읽은 상태 조건을 함께 건다', async () => {
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+
+    await post({ statementId: 'stmt-1' });
+
+    const claim = callsFor('statements', 'update')[0];
+    expect(argsOf(claim, 'update')[0]).toMatchObject({ status: 'categorizing' });
+    expect(claim.ops.filter((op) => op.name === 'eq').map((op) => op.args)).toEqual([
+      ['id', 'stmt-1'],
+      ['status', 'mapped'],
+    ]);
+  });
+
+  it('조건부 UPDATE가 0행이면 LLM을 호출하지 않고 끝낸다', async () => {
+    scenario.claimed = false;
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+
+    const response = await post({ statementId: 'stmt-1' });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'mapped' });
+    expect(classifyMerchants).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 상태 전이
+// ---------------------------------------------------------------------------
+
+describe('POST /api/analyze — 상태 전이', () => {
+  it('성공하면 categorizing을 거쳐 ready로 끝난다', async () => {
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+
+    const body = await (await post({ statementId: 'stmt-1' })).json();
+
+    expect(statementUpdates().map((update) => update.status)).toEqual(['categorizing', 'ready']);
+    expect(body.status).toBe('ready');
+  });
+
+  it('상태를 바꿀 때마다 updated_at을 갱신한다', async () => {
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+
+    await post({ statementId: 'stmt-1' });
+
+    for (const update of statementUpdates()) {
+      expect(update.updated_at).toEqual(expect.any(String));
+    }
+  });
+
+  it('분류가 실패하면 categorize_failed로 남고 거래는 건드리지 않는다', async () => {
+    scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
+    classifyMerchants.mockRejectedValue(new Error('CLASSIFY_FAILED'));
+
+    const response = await post({ statementId: 'stmt-1' });
+    const body = await response.json();
+
+    expect(response.status).toBe(502);
+    expect(body.status).toBe('categorize_failed');
+    // 실패 문장은 errors.ts가 만든다. 거래가 남아 있다는 사실을 담아야 재업로드로 가지 않는다.
+    expect(body.error).toContain('거래 내역은 그대로');
+    expect(statementUpdates().map((update) => update.status)).toEqual([
+      'categorizing',
+      'categorize_failed',
+    ]);
+    expect(callsFor('transactions', 'update')).toHaveLength(0);
+  });
+
+  it('거래가 상한을 넘으면 건수와 함께 categorize_failed로 남는다', async () => {
+    scenario.transactions = Array.from({ length: 2001 }, (_, index) => ({
+      merchant: `가맹점${index}`,
+      amount: '1000',
+    }));
+
+    const response = await post({ statementId: 'stmt-1' });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.status).toBe('categorize_failed');
+    expect(body.error).toContain('2001');
     expect(classifyMerchants).not.toHaveBeenCalled();
   });
 });

@@ -29,7 +29,10 @@
     {
       "step": 3,
       "name": "analysis-pipeline",
-      "status": "pending"
+      "status": "completed",
+      "started_at": "2026-12-31T10:21:18+0900",
+      "summary": "상태 분기를 lib/statement-status(isTerminal·isFailure·isAnalysisRunning·nextAction)와 lib/errors(AppErrorCode 12종 한국어 문장) 두 곳으로 모으고, statements에 updated_at·skipped_rows·csv_headers 추가. GET /api/statements/[id]/status(폴링 전용, 상한 없음, 건수만 count), POST /api/analyze에 동시 실행 가드(조건부 UPDATE CAS + 5분 stale 재시작)·categorize_failed/ready 전이·거래 상한 가드 추가, AnalysisProgress(2초·2분 폴링, nextAction별 행동, Free는 인사이트 단계 숨김)와 업로드→분석 자동 연결(ADR-014, '분석하기' 버튼 없음), 에러 경계 3종. 테스트 252개 + 통합 19개 통과",
+      "completed_at": "2026-12-31T10:45:00+0900"
     }
   ],
   "created_at": "2026-12-31T09:41:21+0900"

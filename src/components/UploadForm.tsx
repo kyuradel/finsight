@@ -2,7 +2,10 @@
 
 import { useState } from 'react';
 
+import AnalysisProgress, { type StatementProgress } from '@/components/AnalysisProgress';
+import { MAPPING_ROLES, headerLabel, mappingLine } from '@/lib/column-mapping';
 import type { ColumnMapping } from '@/services/anthropic/types';
+import type { Plan } from '@/types/db';
 
 type UploadResult = {
   statementId?: string;
@@ -14,33 +17,43 @@ type UploadResult = {
   error?: string;
 };
 
-const ROLE_LABELS: [keyof ColumnMapping, string][] = [
-  ['date', '날짜'],
-  ['merchant', '가맹점'],
-  ['amount', '금액'],
-];
-
-function headerLabel(headers: string[], index: number): string {
-  return headers[index]?.trim() === '' ? '(빈 머리글)' : headers[index];
-}
-
 function defaultMapping(headers: string[] | undefined): ColumnMapping | null {
-  return headers && headers.length >= ROLE_LABELS.length
+  return headers && headers.length >= MAPPING_ROLES.length
     ? { date: 0, merchant: 1, amount: 2 }
     : null;
 }
 
-/** 예: 날짜 = "이용일자" · 가맹점 = "가맹점명" · 금액 = "이용금액" */
-function mappingLine(headers: string[], mapping: ColumnMapping): string {
-  return ROLE_LABELS.map(([role, label]) => `${label} = "${headerLabel(headers, mapping[role])}"`)
-    .join(' · ');
-}
-
-export default function UploadForm() {
+export default function UploadForm({ plan }: { plan: Plan }) {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
   const [draft, setDraft] = useState<ColumnMapping | null>(null);
+  const [analysis, setAnalysis] = useState<{
+    statementId: string;
+    initial: StatementProgress;
+  } | null>(null);
+  const [pending, setPending] = useState(false);
+
+  /**
+   * 업로드가 끝나면 사용자 조작 없이 분석으로 이어간다 (ADR-014). "분석하기" 버튼을 두면
+   * 업로드만 하고 떠난 상태가 생기고, 그 상태를 처리할 화면이 또 필요해진다.
+   *
+   * 응답을 기다리지 않는다 — 진행 상황은 statements.status를 폴링해서 읽는다.
+   */
+  async function startAnalysis(statementId: string) {
+    setPending(true);
+    try {
+      await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ statementId }),
+      });
+    } catch {
+      // 실패 사유는 statements.error에 남는다. 폴링이 그걸 읽어 화면에 띄운다.
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function submit(mapping: ColumnMapping | null, previousId?: string) {
     if (!file) return;
@@ -63,11 +76,41 @@ export default function UploadForm() {
       if (response.ok && previousId) {
         await fetch(`/api/statements/${previousId}`, { method: 'DELETE' });
       }
+
+      if (response.ok && body.status === 'mapped' && body.statementId) {
+        setAnalysis({
+          statementId: body.statementId,
+          initial: {
+            status: 'mapped',
+            error: null,
+            counts: {
+              inserted: body.inserted ?? 0,
+              skipped: body.skipped ?? 0,
+              categorized: 0,
+            },
+            mapping: body.mapping ?? null,
+            headers: body.headers ?? null,
+          },
+        });
+        void startAnalysis(body.statementId);
+      }
     } catch {
       setResult({ error: '업로드에 실패했습니다. 잠시 후 다시 시도해 주세요.' });
     } finally {
       setBusy(false);
     }
+  }
+
+  // 적재에 성공하면 화면은 진행 상태로 넘어간다. 여기서부터는 statements.status가 정본이다.
+  if (analysis) {
+    return (
+      <AnalysisProgress
+        statementId={analysis.statementId}
+        plan={plan}
+        initial={analysis.initial}
+        pending={pending}
+      />
+    );
   }
 
   const headers = result?.headers;
@@ -117,17 +160,11 @@ export default function UploadForm() {
         </div>
       )}
 
-      {result?.status === 'mapped' && (
-        <p className="text-sm tabular-nums text-ink-secondary">
-          {result.inserted}건을 불러왔고 {result.skipped}건은 건너뛰었습니다.
-        </p>
-      )}
-
       {headers && draft && (
         <div className="space-y-3 border-t border-border pt-4">
           <p className="text-sm font-medium text-ink-muted">컬럼이 틀렸나요?</p>
           <div className="flex flex-wrap gap-3">
-            {ROLE_LABELS.map(([role, label]) => (
+            {MAPPING_ROLES.map(([role, label]) => (
               <div key={role} className="space-y-1">
                 <label htmlFor={`col-${role}`} className="block text-sm text-ink-secondary">
                   {label}

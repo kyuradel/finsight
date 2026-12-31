@@ -7,30 +7,17 @@
 // 부동소수점으로 받게 된다. transactions.amount를 읽을 때는 반드시 `amount::text`로
 // 캐스트해서 아래 타입과 맞춘다 — rls.integration.test.ts가 이 동작을 고정한다.
 
+import type { StatementStatus } from '@/lib/statement-status';
 import type { ColumnMapping } from '@/services/anthropic/types';
 import type { Category } from '@/types/category';
 
 export type Plan = 'free' | 'pro';
 
-/** 명세서 진행 단계. 전이 규칙의 정본은 docs/USER_FLOWS.md 3절. */
-export type StatementStatus =
-  | 'parsing'
-  | 'mapping'
-  | 'mapped'
-  | 'categorizing'
-  | 'categorized'
-  | 'analyzing'
-  | 'ready'
-  | 'parse_failed'
-  | 'mapping_failed'
-  | 'no_valid_rows'
-  | 'categorize_failed'
-  | 'insight_failed';
-
 export type AnalysisKind = 'insight' | 'anomaly';
 
-// 컬럼 매핑의 정본은 서비스 레이어다. 같은 모양을 두 벌 두면 한쪽만 바뀐다.
-export type { ColumnMapping };
+// 컬럼 매핑의 정본은 서비스 레이어, 상태값의 정본은 src/lib/statement-status.ts다.
+// 같은 모양을 두 벌 두면 한쪽만 바뀐다.
+export type { ColumnMapping, StatementStatus };
 
 export type Profile = {
   id: string;
@@ -50,7 +37,13 @@ export type Statement = {
   period_start: string | null;
   period_end: string | null;
   column_mapping: ColumnMapping | null;
+  /** 적재 시점에 건너뛴 행 수. 새로고침 후에도 같은 안내를 보여주기 위해 저장한다. */
+  skipped_rows: number;
+  /** CSV 머리글. 수동 재매핑 드롭다운의 입력이다. */
+  csv_headers: string[] | null;
   created_at: string;
+  /** 상태 전이 시각. 동시 실행 가드의 5분 기준이다. */
+  updated_at: string;
 };
 
 export type Transaction = {

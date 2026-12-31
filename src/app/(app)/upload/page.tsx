@@ -1,6 +1,8 @@
 import Link from 'next/link';
 
 import UploadForm from '@/components/UploadForm';
+import { createClient } from '@/lib/supabase/server';
+import type { Plan } from '@/types/db';
 
 // S5: CSV를 어디서 받는지 알아낸다. H1이 맞다면 여기가 최대 이탈 지점이므로 파일 선택
 // 영역 옆에 경로 안내를 둔다. 카드사 웹사이트로 직접 링크하지 않는다 — 경로는 수시로
@@ -24,7 +26,22 @@ const ISSUER_GUIDES = [
   },
 ];
 
-export default function UploadPage() {
+export default async function UploadPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('plan')
+    .eq('id', user?.id ?? '')
+    .maybeSingle();
+
+  // 요금제 판정의 근거는 profiles.plan뿐이다. 진행 화면이 인사이트 단계를 보일지에만 쓴다 —
+  // 기능 차단은 서버에서 한다.
+  const plan: Plan = profile?.plan === 'pro' ? 'pro' : 'free';
+
   return (
     <section className="space-y-8">
       <div className="space-y-3">
@@ -44,7 +61,7 @@ export default function UploadPage() {
         </Link>
       </p>
 
-      <UploadForm />
+      <UploadForm plan={plan} />
 
       <details className="rounded-lg border border-border bg-surface p-6">
         <summary className="cursor-pointer text-sm font-medium text-ink-muted">
