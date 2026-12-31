@@ -9,12 +9,12 @@
 - Tailwind CSS
 - Supabase (Auth + Postgres + RLS)
 - Polar (구독 결제)
-- Claude API — 분류/매핑은 Haiku 4.5, 인사이트는 Sonnet 5
+- Claude API — 분류/매핑은 Haiku 4.5(`claude-haiku-4-5`), 인사이트는 Opus 5(`claude-opus-5`). 모델 ID에 날짜 접미사를 붙이지 않는다.
 - Vitest (테스트), Vercel (배포)
 
 ## 아키텍처 규칙
 - CRITICAL: 외부 API(Anthropic, Polar, Supabase) 호출은 `src/services/` 또는 `app/api/` 라우트 핸들러에서만 한다. 클라이언트 컴포넌트에서 직접 호출하지 않는다.
-- CRITICAL: 사용자 데이터 테이블(`statements`, `transactions`, `analyses`)은 반드시 RLS를 켠다. service role 키로 RLS를 우회하는 경로를 새로 만들지 않는다 — 유일한 예외는 Polar 웹훅이다.
+- CRITICAL: 사용자 데이터 테이블(`statements`, `transactions`, `analyses`, `merchant_rules`)은 반드시 RLS를 켠다. service role 키로 RLS를 우회하는 경로를 새로 만들지 않는다 — 유일한 예외는 Polar 웹훅이다.
 - CRITICAL: 요금제 권한 체크는 서버에서 한다. UI에서 버튼을 숨기는 것은 차단 수단이 아니다.
 - CRITICAL: `profiles` 테이블에 사용자용 INSERT/UPDATE/DELETE RLS 정책을 만들지 않는다. `plan`을 쓰는 경로는 가입 트리거(`security definer`)와 Polar 웹훅(service role) 둘뿐이다. 사용자에게 UPDATE를 열어주면 결제 없이 Pro가 된다.
 - CRITICAL: 거래 내역·가맹점명·금액·파일 내용을 서버 로그에 기록하지 않는다. 로그에는 에러 코드와 식별자만 남긴다.

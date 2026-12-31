@@ -6,6 +6,7 @@ src/
 ├── app/
 │   ├── (marketing)/
 │   │   ├── page.tsx              # 랜딩
+│   │   ├── demo/page.tsx         # 로그인 없는 샘플 대시보드 (합성 데이터)
 │   │   └── privacy/page.tsx      # 개인정보처리방침
 │   ├── (auth)/
 │   │   ├── login/page.tsx           # Google 로그인 버튼
@@ -18,7 +19,9 @@ src/
 │   └── api/
 │       ├── statements/route.ts           # 업로드 + 파싱
 │       ├── statements/[id]/route.ts      # 삭제
-│       ├── analyze/route.ts              # 분류/인사이트/탐지
+│       ├── statements/[id]/status/route.ts  # 진행 상태 폴링 대상
+│       ├── analyze/route.ts              # 분류/인사이트/탐지 (단일 호출 완주)
+│       ├── transactions/category/route.ts # 카테고리 수정 + 가맹점 규칙 저장
 │       ├── account/route.ts              # 계정 삭제
 │       └── webhooks/polar/route.ts       # 구독 상태 갱신
 ├── components/        # UI 컴포넌트 (charts/ 하위에 차트)
@@ -39,23 +42,34 @@ src/
 [업로드]
 CSV 파일 (Client)
   → POST /api/statements
-  → services/csv: 인코딩 감지 → 파싱
+  → services/csv: 인코딩 감지 → 파싱 (원본 파일은 저장하지 않고 폐기)
   → services/anthropic: 헤더 매핑 (Haiku, 헤더+3행만 전송)
   → statements + transactions INSERT (RLS 적용)
-  → statementId 반환
+  → statementId 반환 → 클라이언트가 곧바로 분석을 시작시킨다
 
-[분석]
+[분석]  ── 한 번의 함수 실행 안에서 끝까지 간다 (ADR-015)
 POST /api/analyze { statementId }
   → transactions SELECT
   → 고유 가맹점명 추출 (중복제거)
-  → services/anthropic: 배치 분류 (Haiku) → transactions.category UPDATE
-  → [Pro만] services/anthropic: 인사이트 생성 (Sonnet) → analyses INSERT
-  → [Pro만] lib/anomaly: 중복/이상 탐지 (코드 로직 + Sonnet 설명) → analyses INSERT
+  → merchant_rules 선매칭 — 사용자가 이미 고친 가맹점은 LLM에 보내지 않는다
+  → services/anthropic: 남은 가맹점만 배치 분류 (Haiku) → transactions.category UPDATE
+  → [Pro만] services/anthropic: 인사이트 생성 (Opus 5) → analyses INSERT
+  → [Pro만] lib/anomaly: 중복 결제·금액 이상치 탐지 (LLM 없음, 순수 코드) → analyses INSERT
+  ※ 각 단계 진입 시 statements.status 갱신. 클라이언트는 응답을 기다리지 않고
+     GET /api/statements/[id]/status 를 2초 간격으로 폴링한다. 탭을 닫아도
+     서버 실행은 계속되고, 재방문하면 status를 읽어 이어서 표시한다.
 
 [조회]
 /dashboard (Server Component)
   → Supabase SELECT (statements, transactions 집계, analyses)
   → 차트/타일 렌더
+
+[카테고리 수정]
+PATCH /api/transactions/category { statementId, transactionId, category, scope }
+  → transactions UPDATE (scope='transaction'이면 1건, 'merchant'면 같은 명세서의 같은 가맹점 전체)
+  → scope='merchant'면 merchant_rules UPSERT — 다음 명세서의 분류에 적용된다.
+     이미 적재된 다른 명세서를 소급해 고치지 않는다.
+  ※ LLM을 다시 호출하지 않는다. 인사이트도 자동 재생성하지 않는다 (S9).
 ```
 
 ## 상태 관리
@@ -68,13 +82,17 @@ POST /api/analyze { statementId }
 ```
 profiles          id (= auth.users.id), plan ('free'|'pro'), polar_customer_id, created_at
 statements        id, user_id, filename, status, error, period_start, period_end, column_mapping (jsonb), created_at
-transactions      id, statement_id, user_id, txn_date, merchant, amount, category, created_at
+transactions      id, statement_id, user_id, txn_date, merchant, amount, category,
+                  raw_date, raw_merchant, raw_amount, created_at
 analyses          id, statement_id, user_id, kind ('insight'|'anomaly'), payload (jsonb), created_at
+merchant_rules    id, user_id, merchant_key, category, created_at
 ```
 
 규칙:
-- `statements`, `transactions`, `analyses` 전부 `user_id` 기준 RLS 활성화. 정책은 `auth.uid() = user_id`.
+- `statements`, `transactions`, `analyses`, `merchant_rules` 전부 `user_id` 기준 RLS 활성화. 정책은 `auth.uid() = user_id`.
 - `transactions`, `analyses`는 `statement_id`에 `ON DELETE CASCADE`. 명세서 삭제 = 하위 데이터 전부 삭제.
+- `merchant_rules`는 명세서에 매달리지 않는다. `(user_id, merchant_key)` 유니크, 계정 삭제 시에만 함께 지워진다. `merchant_key`는 정규화된 가맹점명이다.
+- `transactions`의 `raw_*` 세 컬럼은 CSV 원본 행의 문자열을 그대로 담는다. 원본 파일을 저장하지 않으므로(ADR-016) 수동 재매핑의 입력은 이 값들이다.
 - `profiles`는 `auth.users` INSERT 트리거로 자동 생성, 기본 `plan = 'free'`.
 - Polar 웹훅만 service role로 `profiles.plan`을 갱신한다. 그 외 서버 경로는 사용자 세션으로만 DB에 접근한다.
 - 금액은 `numeric`. 부동소수점을 쓰지 않는다.
@@ -111,5 +129,7 @@ RLS만으로 끝나지 않는 지점들이다. 각 항목은 어긴 결과가 �
 | 프롬프트 입력 | CSV 유래 문자열은 구분된 블록. 출력은 스키마·열거형 검증 | 분류·인사이트가 파일 내용에 조종됨 |
 | 로그 | 에러 코드와 식별자만. 거래 내역 금지 | 처리방침 밖 저장소에 금융 PII가 남고 삭제 요청으로 못 지움 |
 | 비용 | 사용자당 24시간 업로드 20건 상한 | 한 계정이 LLM 비용을 무제한 소모 |
+| 작업량 | 파일 5MB, 명세서당 거래 2,000건 상한 | 분석이 함수 시간(300초)을 넘겨 중간 상태로 멈춤 |
+| 파일 보관 | CSV 원본을 저장하지 않는다. Storage 버킷을 만들지 않는다 | 처리방침에 없는 금융 원본이 남는다 |
 
-비용 상한은 요금제 제한이 아니라 **남용 방어**다. PRD는 업로드 횟수를 제한하지 않으며, 명세서가 월 1회 발행이므로 정상 사용자는 이 상한에 닿지 않는다.
+비용 상한은 요금제 제한이 아니라 **남용 방어**다. PRD는 업로드 횟수를 제한하지 않으며, 명세서가 월 1회 발행이므로 정상 사용자는 이 상한에 닿지 않는다. 거래 건수 상한도 같은 성격이다 — 개인 카드의 월 거래는 보통 50~300건이라 정상 사용자는 닿지 않고, 이 선이 ADR-015(단일 호출 완주)의 타임아웃 위험을 막는다.
