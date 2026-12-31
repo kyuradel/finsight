@@ -7,6 +7,8 @@
 // 부동소수점으로 받게 된다. transactions.amount를 읽을 때는 반드시 `amount::text`로
 // 캐스트해서 아래 타입과 맞춘다 — rls.integration.test.ts가 이 동작을 고정한다.
 
+import type { ColumnMapping } from '@/services/anthropic/types';
+
 export type Plan = 'free' | 'pro';
 
 /** 명세서 진행 단계. 전이 규칙의 정본은 docs/USER_FLOWS.md 3절. */
@@ -26,12 +28,8 @@ export type StatementStatus =
 
 export type AnalysisKind = 'insight' | 'anomaly';
 
-/** CSV 헤더에서 식별한 컬럼명. */
-export type ColumnMapping = {
-  date: string;
-  merchant: string;
-  amount: string;
-};
+// 컬럼 매핑의 정본은 서비스 레이어다. 같은 모양을 두 벌 두면 한쪽만 바뀐다.
+export type { ColumnMapping };
 
 export type Profile = {
   id: string;
@@ -65,6 +63,10 @@ export type Transaction = {
   amount: string;
   /** null = 미분류. */
   category: string | null;
+  // CSV 원본 행의 문자열 그대로. 원본 파일을 저장하지 않으므로(ADR-016) 수동 재매핑의 입력이다.
+  raw_date: string | null;
+  raw_merchant: string | null;
+  raw_amount: string | null;
   created_at: string;
 };
 

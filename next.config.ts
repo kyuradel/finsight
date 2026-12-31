@@ -7,7 +7,9 @@ import { assertProductionEnv } from "./src/lib/env";
 assertProductionEnv(process.env);
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // iconv-lite는 번들링하지 않고 Node가 직접 require 하게 둔다. 번들로 끌어들이면
+  // 스트림 클래스 상속이 깨져 라우트 모듈 평가 단계("Class extends value undefined")에서 터진다.
+  serverExternalPackages: ["iconv-lite"],
 };
 
 export default nextConfig;

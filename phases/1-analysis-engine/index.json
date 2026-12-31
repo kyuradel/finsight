@@ -13,7 +13,10 @@
     {
       "step": 1,
       "name": "llm-mapping",
-      "status": "pending"
+      "status": "completed",
+      "started_at": "2026-12-31T09:47:19+0900",
+      "summary": "services/anthropic real(Haiku 도구사용·인덱스 매핑)/fake(헤더 휴리스틱) + 공유 withRetry, upload_events 테이블(RLS select·insert만)과 lib/rate-limit 하루 20건 판정, POST /api/statements(상태 전이·행 단위 skip·raw_* 보존)와 DELETE /api/statements/[id], 카드사 안내·매핑 한 줄·수동 재매핑을 갖춘 /upload 화면. 테스트 141개 + 통합 19개 통과",
+      "completed_at": "2026-12-31T10:06:00+0900"
     },
     {
       "step": 2,
