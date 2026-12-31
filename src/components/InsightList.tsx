@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import ReanalyzeButton from '@/components/ReanalyzeButton';
 import { can } from '@/lib/entitlements';
 import type { Plan } from '@/types/db';
 
@@ -10,7 +11,15 @@ import type { Plan } from '@/types/db';
  * 잠금은 안내일 뿐 차단이 아니다. 차단은 /api/analyze가 can()으로 한다 — 이 컴포넌트를
  * 지워도 Free 사용자에게 인사이트가 생성되지 않아야 한다.
  */
-export default function InsightList({ plan, lines }: { plan: Plan; lines: string[] | null }) {
+export default function InsightList({
+  plan,
+  lines,
+  statementId,
+}: {
+  plan: Plan;
+  lines: string[] | null;
+  statementId: string;
+}) {
   if (!can(plan, 'insights')) {
     return (
       <div className="space-y-4 rounded-lg border border-border bg-surface p-6">
@@ -44,6 +53,8 @@ export default function InsightList({ plan, lines }: { plan: Plan; lines: string
       ) : (
         <p className="text-sm leading-relaxed text-ink-secondary">아직 만들어진 인사이트가 없습니다.</p>
       )}
+      {/* Free에게는 이 영역 자체가 잠겨 있으므로 띄우지 않는다 (위 분기에서 끝난다). */}
+      <ReanalyzeButton statementId={statementId} />
     </div>
   );
 }

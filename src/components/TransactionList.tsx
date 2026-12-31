@@ -1,5 +1,6 @@
-import { CATEGORY_BG } from '@/lib/category-color';
+import CategoryPicker from '@/components/CategoryPicker';
 import { formatKRW } from '@/lib/format';
+import { merchantKey } from '@/lib/merchants';
 import type { Transaction } from '@/types/db';
 
 /**
@@ -9,7 +10,7 @@ import type { Transaction } from '@/types/db';
  * 최근 50건만 보이고 나머지는 "총 N건"으로 알린다.
  *
  * 분류에 실패한 거래도 숨기지 않는다. 원본은 이미 저장되어 있으므로 카테고리 자리만
- * "미분류"가 된다 (docs/USER_FLOWS.md 3절).
+ * "미분류"가 되고, 같은 칩으로 직접 분류할 수 있다 (docs/USER_FLOWS.md 3절).
  */
 
 const VISIBLE_COUNT = 50;
@@ -19,9 +20,43 @@ export type TransactionRow = Pick<
   'id' | 'txn_date' | 'merchant' | 'amount' | 'category'
 >;
 
-export default function TransactionList({ transactions }: { transactions: TransactionRow[] }) {
+/** 수정 범위 질문에 쓸 건수. 분류와 같은 정규화로 묶어야 같은 집합이 된다. */
+function countByMerchant(transactions: TransactionRow[]): Map<string, number> {
+  const counts = new Map<string, number>();
+
+  for (const transaction of transactions) {
+    const key = merchantKey(transaction.merchant);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  return counts;
+}
+
+export default function TransactionList({
+  transactions,
+  statementId,
+}: {
+  transactions: TransactionRow[];
+  statementId: string;
+}) {
+  const counts = countByMerchant(transactions);
+  const uncategorized = transactions.filter((transaction) => transaction.category === null);
+
+  // 미분류를 위로 모은다. 50건 제한에 밀려 보이지 않으면 수동 분류 경로가 없는 것과 같다 —
+  // 분류 LLM이 완전히 실패했을 때는 이것이 재시도 말고 남은 유일한 탈출구다.
+  const ordered = [
+    ...uncategorized,
+    ...transactions.filter((transaction) => transaction.category !== null),
+  ];
+
   return (
     <div className="space-y-4">
+      {uncategorized.length > 0 && (
+        <p className="text-sm tabular-nums text-ink-secondary">
+          미분류 {uncategorized.length}건을 맨 위에 모았습니다.
+        </p>
+      )}
+
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-ink-muted">
@@ -40,7 +75,7 @@ export default function TransactionList({ transactions }: { transactions: Transa
           </tr>
         </thead>
         <tbody>
-          {transactions.slice(0, VISIBLE_COUNT).map((transaction) => (
+          {ordered.slice(0, VISIBLE_COUNT).map((transaction) => (
             <tr key={transaction.id} className="border-b border-border last:border-0">
               {/* date-only 문자열을 그대로 쓴다. Date로 바꾸면 UTC/KST 사이에서 하루가 밀린다. */}
               <td className="py-2 tabular-nums whitespace-nowrap text-ink-secondary">
@@ -48,17 +83,13 @@ export default function TransactionList({ transactions }: { transactions: Transa
               </td>
               <td className="py-2 pr-3 break-words text-ink-secondary">{transaction.merchant}</td>
               <td className="py-2 text-ink-secondary">
-                {transaction.category ? (
-                  <span className="flex items-center gap-2 whitespace-nowrap">
-                    <span
-                      aria-hidden="true"
-                      className={`h-2 w-2 shrink-0 rounded-sm ${CATEGORY_BG[transaction.category]}`}
-                    />
-                    {transaction.category}
-                  </span>
-                ) : (
-                  <span className="text-ink-muted">미분류</span>
-                )}
+                <CategoryPicker
+                  statementId={statementId}
+                  transactionId={transaction.id}
+                  merchant={transaction.merchant}
+                  category={transaction.category}
+                  merchantCount={counts.get(merchantKey(transaction.merchant)) ?? 1}
+                />
               </td>
               <td className="py-2 text-right tabular-nums whitespace-nowrap text-ink-secondary">
                 {formatKRW(transaction.amount)}

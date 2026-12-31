@@ -280,13 +280,17 @@ export default async function DashboardPage({
 
       {/* 전환은 결과를 본 직후에 일어난다 (USER_FLOWS H4). 잠긴 영역도 차트와 표 바로
           뒤, 자기 데이터를 다 본 자리에 둔다. */}
-      <InsightList plan={plan} lines={readInsightLines(insight.data?.payload)} />
+      <InsightList
+        plan={plan}
+        lines={readInsightLines(insight.data?.payload)}
+        statementId={selected.id}
+      />
 
       <AnomalyPanel plan={plan} findings={readAnomalyView(anomaly.data?.payload ?? null)} />
 
       <div className="space-y-4 rounded-lg border border-border bg-surface p-6">
         <h2 className="text-sm font-medium text-ink-muted">거래 내역</h2>
-        <TransactionList transactions={transactions} />
+        <TransactionList transactions={transactions} statementId={selected.id} />
       </div>
     </section>
   );
