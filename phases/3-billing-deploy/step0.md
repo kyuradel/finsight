@@ -88,7 +88,7 @@ export function getPolarService(): PolarService
 - 현재 요금제 표시.
 - Free: Pro 기능 목록(PRD 요금제 표 기준) + 업그레이드 버튼 → 체크아웃 라우트 호출 후 받은 URL로 이동.
 - Pro: 구독 중 표시. 해지는 Polar 고객 포털 링크로 보낸다(직접 해지 UI를 만들지 마라 — MoR이 처리한다).
-- UI_GUIDE 규격을 따른다. 가격을 하드코딩하지 말고 하나의 상수로 분리한다.
+- UI_GUIDE 규격을 따른다. 가격은 **`src/lib/pricing.ts`의 단일 상수**로 분리한다(이 step에서 만든다). 이 화면도, 체크아웃도, 이후 랜딩도 전부 이 상수를 읽는다. 숫자를 두 번 적지 마라. 값은 PRD 요금제 표를 따른다.
 
 ### 5. Free 보관 정책
 

@@ -54,7 +54,7 @@ generateInsights(input: {
 // 한국어 문장 3~5개. 각 문장은 한 줄로 읽히는 길이.
 ```
 
-- `real.ts` — `claude-sonnet-5`. 분석당 1회만 호출되므로 품질을 산다 (ADR-004).
+- `real.ts` — `claude-opus-5`. 분석당 1회만 호출되므로 품질을 산다 (ADR-004). 모델 ID에 날짜 접미사를 붙이지 마라.
   - **입력에 개별 거래 전체를 넣지 마라.** 집계와 상위 가맹점 20개까지만 보낸다. 이유: 토큰 비용과 개인정보 노출 범위를 둘 다 제한한다.
   - 출력은 도구 사용/JSON 강제로 문자열 배열을 받는다. 자유 텍스트를 줄바꿈으로 쪼개지 마라.
   - 3개 미만이거나 5개를 넘으면 앞에서 잘라 3~5개로 맞춘다.
@@ -115,7 +115,7 @@ ENABLE_DEV_LOGIN=true npm run dev
    - 권한 판정이 `src/lib/entitlements.ts` 한 곳에서만 일어나는가?
    - 서버에서 차단하는가? (UI 숨김만으로 끝내지 않았는가)
    - 알 수 없는 plan에 대해 false로 닫히는가?
-   - 모델명이 상수로 분리되었는가? Sonnet이 인사이트에만 쓰이는가?
+   - 모델명이 상수로 분리되었는가? Opus 5가 인사이트·탐지 설명에만 쓰이는가?
    - CLAUDE.md CRITICAL 규칙을 위반하지 않았는가?
 3. 결과에 따라 `phases/2-dashboard/index.json`의 해당 step을 업데이트한다:
    - 성공 → `"status": "completed"`, `"summary": "산출물 한 줄 요약"`

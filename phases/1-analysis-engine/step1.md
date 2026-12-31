@@ -116,7 +116,8 @@ export function isOverDailyLimit(countInLast24h: number): boolean;
    - 날짜가 **1990-01-01 이전이거나 오늘로부터 1년 뒤 이후**인 행도 건너뛴다. 매핑이 틀려 금액 컬럼을 날짜로 읽으면 2099년 같은 값이 나오고, 그대로 두면 차트 축이 무너진다.
    - 날짜는 **date-only 문자열로 다룬다.** `new Date()`로 바꿔 비교하지 마라 — 서버는 UTC, 사용자는 KST라 하루가 밀린다.
 8. 유효 행이 0건이면 `status='no_valid_rows'`로 기록하고 400 + 매핑 결과와 헤더 목록을 함께 반환한다(사용자가 매핑을 고칠 수 있게).
-9. `transactions` 벌크 INSERT. `category`는 이 시점에 `null`이다.
+9. `transactions` 벌크 INSERT. `category`는 이 시점에 `null`이다. 파싱된 값과 **함께 원본 행의 문자열을 `raw_date` / `raw_merchant` / `raw_amount`에 그대로 저장한다** (ADR-016). 이 컬럼들이 없으면 이 step에서 마이그레이션으로 추가하라.
+9-1. **업로드된 CSV 파일 자체는 저장하지 않는다.** 메모리에서 파싱한 뒤 폐기한다. Supabase Storage 버킷을 만들지 마라 (ADR-016). 수동 재매핑의 입력은 파일이 아니라 위의 `raw_*` 값이다.
 10. `statements`를 UPDATE 한다: `column_mapping`, `period_start`/`period_end` = 유효 행 `txn_date`의 최소/최대.
 11. `status='mapped'`로 전이한다.
 12. 응답: `{ statementId, status, mapping, headers, inserted, skipped }`.

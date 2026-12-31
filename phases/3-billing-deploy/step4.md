@@ -66,7 +66,7 @@ export function findMissingProductionEnv(env: NodeJS.ProcessEnv): string[]
 ### 2. Vercel 설정
 
 - `vercel.json`이 필요하면 최소한으로 둔다. 기본값으로 되는 것을 설정으로 적지 마라.
-- **함수 실행 시간**: `/api/statements`와 `/api/analyze`는 LLM 호출을 포함해 10초를 넘길 수 있다. 해당 라우트의 `maxDuration`을 상향한다(Hobby 플랜은 60초가 상한). 상한을 넘기면 Pro 플랜이 필요하다는 사실을 아래 체크리스트에 적어라.
+- **함수 실행 시간**: `/api/statements`와 `/api/analyze`는 LLM 호출을 포함해 수십 초가 걸릴 수 있다. 해당 라우트의 `maxDuration`을 상향한다. Fluid compute 기준 **Hobby는 300초가 기본이자 상한, Pro는 기본 300초·최대 800초**다(ADR-001). 설계 전제는 300초이고, 거래 2,000건 상한이 그 안에 들어오게 하는 방어선이다. 또한 **Hobby는 약관상 상업적 사용이 제한**되므로 실제 결제를 받으려면 Pro 전환이 필요하다 — 아래 체크리스트에 적어라.
 - Node 런타임을 명시한다. Edge 런타임을 쓰지 마라 — Anthropic SDK와 Supabase SSR이 Node API에 의존한다.
 - **`next.config.ts`에는 바로 앞 `step3`이 붙인 `headers()` 설정이 이미 들어 있다.** 환경변수 가드만 추가하고 그 설정을 지우거나 덮어쓰지 마라 — 헤더가 조용히 빠진 채로 배포되면 응답을 직접 확인하기 전까지 드러나지 않는다.
 

@@ -53,7 +53,7 @@ CP949를 먼저 시도하지 마라. 이유: CP949는 거의 모든 바이트열
 ```ts
 export type RawTable = { headers: string[]; rows: string[][] };
 
-export const MAX_ROWS = 20000;
+export const MAX_ROWS = 2000;  // PRD "처리 한계". 상한을 올리려면 ADR-015를 함께 재검토한다
 
 export function parseCsv(text: string): RawTable
 // 1. 전체를 행 배열로 파싱한다 (따옴표 안의 콤마를 올바로 처리해야 한다).

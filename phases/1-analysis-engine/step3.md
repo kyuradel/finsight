@@ -96,7 +96,7 @@ export function userMessage(code: AppErrorCode, ctx?: Record<string, string | nu
 
 ### 3-1. 동시 실행 가드
 
-`POST /api/analyze`는 멱등하지만 **비용은 멱등하지 않다.** 사용자가 재시도를 두 번 누르거나 탭이 둘이면 Sonnet 호출이 두 번 나간다.
+`POST /api/analyze`는 멱등하지만 **비용은 멱등하지 않다.** 사용자가 재시도를 두 번 누르거나 탭이 둘이면 Opus 호출이 두 번 나간다.
 
 - 라우트 진입 시 현재 `status`가 이미 `categorizing` 또는 `analyzing`이면 **새로 시작하지 말고** 현재 상태를 그대로 반환한다(200).
 - 단계 시작 시 `status`를 진행 상태로 바꾸는 UPDATE에 **현재 상태 조건을 함께 걸어라** (`update ... where id = $1 and status = $2`). 영향 행이 0이면 다른 요청이 이미 가져간 것이므로 조용히 종료한다. 이게 DB 수준의 경합 방어다 — 애플리케이션 변수로 잠그면 서버리스에서 인스턴스마다 따로 논다.

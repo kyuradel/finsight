@@ -67,7 +67,8 @@ classifyMerchants(merchants: string[]): Promise<Record<string, Category>>
 1. 세션 확인. 없으면 401.
 2. 해당 `statementId`의 `transactions`를 조회한다. RLS가 소유권을 보장하므로 별도 소유자 검사를 중복으로 넣지 말고, 0건이면 404로 응답한다.
 3. `uniqueMerchants`로 고유 가맹점명을 추출한다.
-4. `classifyMerchants` 호출.
+3-1. **`merchant_rules`를 먼저 조회해 이미 사용자가 정한 가맹점을 걸러낸다** (ADR-018). 걸러진 가맹점은 그 카테고리로 확정하고 LLM에 보내지 않는다. 규칙 테이블이 아직 없으면 이 step에서 마이그레이션으로 추가하라 — 쓰는 쪽은 `2-dashboard/step3`이고, 읽는 쪽이 여기다.
+4. 남은 가맹점에 대해서만 `classifyMerchants` 호출. 남은 가맹점이 0개면 LLM을 호출하지 마라.
 5. 결과를 각 거래에 조인해 `transactions.category`를 UPDATE 한다. **가맹점명당 1회 UPDATE**로 묶어라 (거래 건수만큼 UPDATE 하지 마라).
 6. 응답: `{ categorized, uniqueMerchants, byCategory }` — `byCategory`는 카테고리별 `{ total: string, count: number }` 집계.
 
