@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { can } from '@/lib/entitlements';
 import { userMessage } from '@/lib/errors';
 import { merchantKey, uniqueMerchants } from '@/lib/merchants';
 import { sumAmounts } from '@/lib/money';
@@ -8,9 +9,10 @@ import { createClient } from '@/lib/supabase/server';
 import { getAnthropicService } from '@/services/anthropic';
 import { MAX_ROWS } from '@/services/csv/parse';
 import { isCategory, type Category } from '@/types/category';
+import type { Plan } from '@/types/db';
 
 /**
- * 분류. 인사이트·이상거래 탐지는 다음 phase에서 이 라우트 뒤에 붙는다 (ADR-015: 한 번의
+ * 분류 → (Pro) 인사이트. 이상거래 탐지는 다음 step에서 이 뒤에 붙는다 (ADR-015: 한 번의
  * 함수 실행 안에서 완주한다. 큐를 두지 않는다).
  *
  * 소유권을 따로 검사하지 않는다 — 세션 클라이언트로만 읽으므로 남의 명세서는 0건으로 보이고,
@@ -71,6 +73,15 @@ function isStale(updatedAt: string | null): boolean {
   return Date.now() - new Date(updatedAt).getTime() > STALE_MS;
 }
 
+/** 금액 문자열 내림차순. Number로 바꾸면 큰 금액에서 순서가 조용히 틀어진다. */
+function byTotalDescending(a: { total: string }, b: { total: string }): number {
+  const left = BigInt(a.total);
+  const right = BigInt(b.total);
+
+  if (left === right) return 0;
+  return left > right ? -1 : 1;
+}
+
 export async function POST(request: Request) {
   const supabase = await createClient();
   const {
@@ -94,7 +105,7 @@ export async function POST(request: Request) {
 
   const { data: statement } = await supabase
     .from('statements')
-    .select('status, updated_at')
+    .select('status, updated_at, period_start, period_end')
     .eq('id', statementId)
     .maybeSingle();
 
@@ -204,15 +215,76 @@ export async function POST(request: Request) {
     categorized += group.rows.length;
   }
 
-  // Free는 분류에서 끝난다 (USER_FLOWS 3절: categorized --> ready). Pro 인사이트·탐지가
-  // 들어오면 여기서 'analyzing'으로 한 단계 더 가고, 그 뒤에 'ready'가 된다.
-  await mark(supabase, statementId, 'ready');
-
-  return NextResponse.json({
-    status: 'ready',
+  const summary = {
     categorized,
     uniqueMerchants: merchants.length,
     byCategory,
     unclassified,
-  });
+  };
+
+  // 요금제는 여기서 처음 본다. 분류까지는 Free 기능이므로 plan을 보기 전에 끝난다 —
+  // Free 사용자의 분석 요청을 403으로 막지 않는다 (PRD 요금제 표).
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('plan')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  // 판정은 lib/entitlements.can 한 곳에서만 한다. 여기서 plan을 직접 비교하지 마라.
+  if (!can(profile?.plan as Plan, 'insights')) {
+    // Free는 분류에서 끝난다 (USER_FLOWS 3절: categorized --> ready).
+    await mark(supabase, statementId, 'ready');
+
+    return NextResponse.json({ status: 'ready', ...summary });
+  }
+
+  await mark(supabase, statementId, 'analyzing');
+
+  const categoryTotals = Object.entries(byCategory)
+    .map(([category, entry]) => ({ category: category as Category, ...entry }))
+    .sort(byTotalDescending);
+
+  // 거래가 아니라 가맹점 단위 집계를 넘긴다. 상위 몇 개까지 실제로 전송할지는
+  // 서비스 구현이 정한다 (services/anthropic/types.ts InsightInput).
+  const merchantTotals = [...groups.values()]
+    .map((group) => ({
+      merchant: group.names[0],
+      total: sumAmounts(group.rows),
+      count: group.rows.length,
+    }))
+    .sort(byTotalDescending);
+
+  let lines: string[];
+  try {
+    lines = await getAnthropicService().generateInsights({
+      byCategory: categoryTotals,
+      totalAmount: sumAmounts(rows.map((row) => row.amount)),
+      transactionCount: rows.length,
+      periodStart: statement.period_start ?? '',
+      periodEnd: statement.period_end ?? '',
+      topMerchants: merchantTotals,
+    });
+  } catch {
+    // 인사이트 한 번의 실패가 화면 전체를 막지 않는다. 분류 결과는 이미 저장되어 있고,
+    // 인사이트 영역만 재시도 상태가 된다 (USER_FLOWS 3절).
+    const error = userMessage('INSIGHT_FAILED');
+    await mark(supabase, statementId, 'insight_failed', error);
+
+    return NextResponse.json({ status: 'insight_failed', error, ...summary });
+  }
+
+  // 호출할 때마다 행을 쌓지 않는다. (statement_id, kind) 유니크 제약이 받는다.
+  await supabase.from('analyses').upsert(
+    {
+      statement_id: statementId,
+      user_id: user.id,
+      kind: 'insight',
+      payload: { lines },
+    },
+    { onConflict: 'statement_id,kind' },
+  );
+
+  await mark(supabase, statementId, 'ready');
+
+  return NextResponse.json({ status: 'ready', ...summary });
 }

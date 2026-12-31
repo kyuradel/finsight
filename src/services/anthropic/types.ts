@@ -25,10 +25,30 @@ export type MerchantClassification = {
   unclassified: number;
 };
 
+/**
+ * 인사이트 입력. 거래 배열을 받을 자리가 없는 것이 설계다 — 집계와 상위 가맹점까지만
+ * 외부로 나간다. 거래 단위로 보내면 토큰이 건수에 비례하고, 명세서 전체가 그대로
+ * 외부 모델에 전달된다.
+ */
+export type InsightInput = {
+  byCategory: { category: Category; total: string; count: number }[];
+  /** 원 단위 정수 문자열. 금액은 어디서도 number로 바꾸지 않는다. */
+  totalAmount: string;
+  transactionCount: number;
+  /** date-only 문자열. 모르면 빈 문자열이다. */
+  periodStart: string;
+  periodEnd: string;
+  /** 상위 가맹점. 구현이 상한(20개)까지만 전송한다. */
+  topMerchants: { merchant: string; total: string; count: number }[];
+};
+
 export interface AnthropicService {
   /** 헤더와 샘플 행만 보고 컬럼을 식별한다. 식별하지 못하면 throw 한다. */
   mapColumns(headers: string[], sampleRows: string[][]): Promise<ColumnMapping>;
 
   /** 고유 가맹점명만 받는다 (ADR-006). 거래 배열을 넘기지 마라. */
   classifyMerchants(merchants: string[]): Promise<MerchantClassification>;
+
+  /** 한국어 문장 3~5개. 쓸 문장을 하나도 못 받으면 throw 한다. */
+  generateInsights(input: InsightInput): Promise<string[]>;
 }

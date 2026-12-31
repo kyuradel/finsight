@@ -13,7 +13,10 @@
     {
       "step": 1,
       "name": "insights",
-      "status": "pending"
+      "status": "completed",
+      "started_at": "2026-12-31T10:55:46+0900",
+      "summary": "lib/entitlements.can(요금제 판정 단일 지점, 알 수 없는 plan·feature는 false로 닫힘), AnthropicService.generateInsights 추가 — real은 claude-opus-5(INSIGHT_MODEL 상수) + report_insights 도구 강제, 집계와 상위 가맹점 20개만 전송, 금액 날조 금지 제약, 5개 초과는 앞에서 자름 / fake는 집계로 템플릿 3문장 조립. /api/analyze는 분류 후 can(plan,'insights')일 때만 analyzing→인사이트→ready로 가고 analyses에 (statement_id,kind) 유니크 upsert(마이그레이션 추가)로 1행 유지, Free는 403 없이 분류 결과만 응답, 인사이트 실패는 insight_failed+분류 결과 유지. InsightList(Pro는 문장 목록, Free는 잠금+업그레이드 안내, 블러·가짜 문장 없음)를 대시보드 차트 뒤에 배치. 테스트 328개 + 통합 19개 통과, 로컬 DB로 free/pro/재분석 3회 수동 확인",
+      "completed_at": "2026-12-31T11:12:00+0900"
     },
     {
       "step": 2,

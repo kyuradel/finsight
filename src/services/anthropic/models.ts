@@ -6,3 +6,9 @@ export const MAPPING_MODEL = 'claude-haiku-4-5';
 
 /** 가맹점 분류. 호출량이 가장 많은 작업이라 모델 선택이 원가를 지배한다. */
 export const CLASSIFY_MODEL = 'claude-haiku-4-5';
+
+/**
+ * 자연어 인사이트. 품질 차가 사용자에게 바로 드러나는데 분석당 1회뿐이라 상위 모델을
+ * 써도 원가 영향이 작다. 탐지(ADR-017)는 LLM을 쓰지 않으므로 이 모델을 쓰지 않는다.
+ */
+export const INSIGHT_MODEL = 'claude-opus-5';

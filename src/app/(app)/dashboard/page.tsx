@@ -4,9 +4,11 @@ import AnalysisProgress from '@/components/AnalysisProgress';
 import CategoryBars from '@/components/charts/CategoryBars';
 import CategoryShareBar from '@/components/charts/CategoryShareBar';
 import CategoryTable from '@/components/CategoryTable';
+import InsightList from '@/components/InsightList';
 import StatTile from '@/components/StatTile';
 import TransactionList, { type TransactionRow } from '@/components/TransactionList';
 import { summarizeByCategory } from '@/lib/category-summary';
+import { can } from '@/lib/entitlements';
 import { formatKRW } from '@/lib/format';
 import { createClient } from '@/lib/supabase/server';
 import { isCategory } from '@/types/category';
@@ -29,6 +31,16 @@ type RawTransaction = {
   amount: string;
   category: string | null;
 };
+
+/** payload는 jsonb다. 저장 당시의 모양을 믿지 않고 문자열 문장만 꺼낸다. */
+function readInsightLines(payload: unknown): string[] | null {
+  const lines = (payload as { lines?: unknown } | null)?.lines;
+  if (!Array.isArray(lines)) return null;
+
+  const cleaned = lines.filter((line): line is string => typeof line === 'string');
+
+  return cleaned.length > 0 ? cleaned : null;
+}
 
 export default async function DashboardPage({
   searchParams,
@@ -76,8 +88,9 @@ export default async function DashboardPage({
   // 목록에 없는 id는 이 사용자의 것이 아니거나 지워진 것이다(RLS). 최신 명세서로 떨어진다.
   const selected = statements.find((statement) => statement.id === requested) ?? statements[0];
 
-  // 요금제는 진행 화면의 단계 표시에만 쓴다. 분류·요약 대시보드는 Free에도 전부 제공되므로
-  // 여기에 기능 분기를 두지 않는다 (PRD 요금제 표).
+  // 분류·요약은 Free에도 전부 제공되므로 차트·표에는 요금제 분기가 없다 (PRD 요금제 표).
+  // plan이 갈라놓는 것은 진행 화면의 단계 표시와 인사이트 영역뿐이고, 그 판정은
+  // lib/entitlements.can이 한다.
   const plan: Plan = profile?.plan === 'pro' ? 'pro' : 'free';
 
   const period =
@@ -127,13 +140,24 @@ export default async function DashboardPage({
     );
   }
 
-  const { data: transactionRows } = await supabase
-    .from('transactions')
-    .select('id, txn_date, merchant, amount::text, category')
-    .eq('statement_id', selected.id)
-    // date-only 문자열이라 사전순 정렬이 곧 날짜순이다. Date로 바꾸지 않는다.
-    .order('txn_date', { ascending: false })
-    .order('created_at', { ascending: false });
+  const [{ data: transactionRows }, insight] = await Promise.all([
+    supabase
+      .from('transactions')
+      .select('id, txn_date, merchant, amount::text, category')
+      .eq('statement_id', selected.id)
+      // date-only 문자열이라 사전순 정렬이 곧 날짜순이다. Date로 바꾸지 않는다.
+      .order('txn_date', { ascending: false })
+      .order('created_at', { ascending: false }),
+    // Free에게는 읽지도 않는다. 보여주지 않을 문장을 가져올 이유가 없다.
+    can(plan, 'insights')
+      ? supabase
+          .from('analyses')
+          .select('payload')
+          .eq('statement_id', selected.id)
+          .eq('kind', 'insight')
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
 
   const transactions: TransactionRow[] = ((transactionRows ?? []) as RawTransaction[]).map(
     (row) => ({
@@ -209,6 +233,10 @@ export default async function DashboardPage({
           <CategoryTable rows={summary.rows} />
         </>
       )}
+
+      {/* 전환은 결과를 본 직후에 일어난다 (USER_FLOWS H4). 잠긴 영역도 차트와 표 바로
+          뒤, 자기 데이터를 다 본 자리에 둔다. */}
+      <InsightList plan={plan} lines={readInsightLines(insight.data?.payload)} />
 
       <div className="space-y-4 rounded-lg border border-border bg-surface p-6">
         <h2 className="text-sm font-medium text-ink-muted">거래 내역</h2>

@@ -101,6 +101,60 @@ describe('fake classifyMerchants — 분류', () => {
   });
 });
 
+describe('fake generateInsights — 집계로 조립한다', () => {
+  const input = {
+    byCategory: [
+      { category: '식비' as const, total: '320000', count: 24 },
+      { category: '카페·간식' as const, total: '88000', count: 19 },
+    ],
+    totalAmount: '408000',
+    transactionCount: 43,
+    periodStart: '2026-11-01',
+    periodEnd: '2026-11-30',
+    topMerchants: [
+      { merchant: '스타벅스 강남점', total: '96000', count: 16 },
+      { merchant: '김밥천국 역삼점', total: '120000', count: 12 },
+    ],
+  };
+
+  it('문장 3개를 돌려준다', async () => {
+    const lines = await fake.generateInsights(input);
+
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line.trim()).not.toBe('');
+    }
+  });
+
+  it('숫자는 입력에서 가져온다', async () => {
+    const text = (await fake.generateInsights(input)).join('\n');
+
+    expect(text).toContain('408,000원');
+    expect(text).toContain('43건');
+    expect(text).toContain('320,000원');
+  });
+
+  it('최다 지출 카테고리와 최다 이용 가맹점을 고른다', async () => {
+    const text = (await fake.generateInsights(input)).join('\n');
+
+    expect(text).toContain('식비');
+    expect(text).not.toContain('카페·간식');
+    // 금액이 아니라 건수가 가장 많은 가맹점이다.
+    expect(text).toContain('스타벅스 강남점');
+    expect(text).not.toContain('김밥천국 역삼점');
+  });
+
+  it('집계가 비어 있어도 문장 3개를 돌려준다', async () => {
+    const lines = await fake.generateInsights({
+      ...input,
+      byCategory: [],
+      topMerchants: [],
+    });
+
+    expect(lines).toHaveLength(3);
+  });
+});
+
 describe('fake mapColumns — 매핑 불가', () => {
   it('세 역할 중 하나라도 못 찾으면 throw 한다', async () => {
     await expect(fake.mapColumns(['이용일자', '가맹점명', '구분'], [])).rejects.toThrow();

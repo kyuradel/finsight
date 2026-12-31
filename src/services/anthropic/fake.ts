@@ -1,7 +1,13 @@
+import { formatKRW } from '@/lib/format';
 import { FALLBACK_CATEGORY, type Category } from '@/types/category';
 
 import { validateColumnMapping } from './mapping';
-import type { AnthropicService, ColumnMapping, MerchantClassification } from './types';
+import type {
+  AnthropicService,
+  ColumnMapping,
+  InsightInput,
+  MerchantClassification,
+} from './types';
 
 // 키 없이 전 구간을 돌리기 위한 구현 (ADR-011). 네트워크를 타지 않고 헤더 이름만 본다.
 // 실패 방식은 real과 같다 — 찾지 못하면 throw 한다.
@@ -101,6 +107,42 @@ function classify(merchant: string): Category {
   return found ? found[1] : FALLBACK_CATEGORY;
 }
 
+// ---------------------------------------------------------------------------
+// 인사이트 템플릿
+// ---------------------------------------------------------------------------
+
+// 네트워크를 타지 않고 입력 집계만으로 조립한다. 문장을 그럴듯하게 다듬으려 하지 마라 —
+// 실제 문장은 real(Opus)이 쓰고, 여기는 화면과 저장 경로가 도는지 보기 위한 더미다.
+
+/** 금액 문자열 비교. Number로 바꾸면 큰 금액에서 순서가 조용히 틀어진다. */
+function largestTotal<T extends { total: string }>(rows: T[]): T | null {
+  return rows.reduce<T | null>(
+    (best, row) => (best === null || BigInt(row.total) > BigInt(best.total) ? row : best),
+    null,
+  );
+}
+
+function mostFrequent<T extends { count: number }>(rows: T[]): T | null {
+  return rows.reduce<T | null>((best, row) => (best === null || row.count > best.count ? row : best), null);
+}
+
+function buildInsightLines(input: InsightInput): string[] {
+  const period =
+    input.periodStart && input.periodEnd ? `${input.periodStart}~${input.periodEnd} 동안 ` : '';
+  const topCategory = largestTotal(input.byCategory);
+  const topMerchant = mostFrequent(input.topMerchants);
+
+  return [
+    `${period}거래 ${input.transactionCount}건에 ${formatKRW(input.totalAmount)}을 썼습니다.`,
+    topCategory
+      ? `가장 많이 쓴 분야는 ${topCategory.category}으로 ${formatKRW(topCategory.total)}, ${topCategory.count}건입니다.`
+      : '분류된 카테고리가 없어 분야별 비교는 할 수 없습니다.',
+    topMerchant
+      ? `가장 자주 이용한 곳은 ${topMerchant.merchant}이고 ${topMerchant.count}건입니다.`
+      : '반복해서 이용한 가맹점은 눈에 띄지 않습니다.',
+  ];
+}
+
 export function createFakeAnthropicService(): AnthropicService {
   return {
     async mapColumns(headers: string[]): Promise<ColumnMapping> {
@@ -127,6 +169,10 @@ export function createFakeAnthropicService(): AnthropicService {
 
       // fake는 네트워크를 타지 않으므로 호출이 실패할 일이 없다. 항상 0이다.
       return { categories, unclassified: 0 };
+    },
+
+    async generateInsights(input: InsightInput): Promise<string[]> {
+      return buildInsightLines(input);
     },
   };
 }

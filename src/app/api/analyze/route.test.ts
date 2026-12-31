@@ -9,21 +9,39 @@ type Call = { table: string; ops: Op[] };
 
 type Row = { merchant: string; amount: string };
 
+type Statement = {
+  status: string;
+  updated_at: string;
+  period_start: string | null;
+  period_end: string | null;
+};
+
 type Scenario = {
   user: { id: string } | null;
-  statement: { status: string; updated_at: string } | null;
+  statement: Statement | null;
   /** 조건부 UPDATE가 행을 잡았는지. false면 다른 요청이 먼저 가져간 것이다. */
   claimed: boolean;
   transactions: Row[];
   rules: { merchant_key: string; category: string }[];
+  profile: { plan: string } | null;
 };
+
+function freshStatement(status = 'mapped'): Statement {
+  return {
+    status,
+    updated_at: new Date().toISOString(),
+    period_start: '2026-11-01',
+    period_end: '2026-11-30',
+  };
+}
 
 const scenario: Scenario = {
   user: { id: 'user-1' },
-  statement: { status: 'mapped', updated_at: new Date().toISOString() },
+  statement: freshStatement(),
   claimed: true,
   transactions: [],
   rules: [],
+  profile: { plan: 'free' },
 };
 const calls: Call[] = [];
 
@@ -40,6 +58,9 @@ function resolve(table: string, ops: Op[]): unknown {
   }
   if (table === 'merchant_rules') {
     return { data: scenario.rules, error: null };
+  }
+  if (table === 'profiles') {
+    return { data: scenario.profile, error: null };
   }
   return { data: null, error: null };
 }
@@ -74,7 +95,10 @@ const supabase = {
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => supabase }));
 
 const classifyMerchants = vi.fn();
-vi.mock('@/services/anthropic', () => ({ getAnthropicService: () => ({ classifyMerchants }) }));
+const generateInsights = vi.fn();
+vi.mock('@/services/anthropic', () => ({
+  getAnthropicService: () => ({ classifyMerchants, generateInsights }),
+}));
 
 const { POST } = await import('@/app/api/analyze/route');
 
@@ -125,12 +149,15 @@ function classifyAll(category: string) {
 beforeEach(() => {
   calls.length = 0;
   scenario.user = { id: 'user-1' };
-  scenario.statement = { status: 'mapped', updated_at: new Date().toISOString() };
+  scenario.statement = freshStatement();
   scenario.claimed = true;
   scenario.transactions = [];
   scenario.rules = [];
+  scenario.profile = { plan: 'free' };
   classifyMerchants.mockReset();
   classifyMerchants.mockImplementation(classifyAll('기타'));
+  generateInsights.mockReset();
+  generateInsights.mockResolvedValue(['문장1', '문장2', '문장3']);
 });
 
 // ---------------------------------------------------------------------------
@@ -181,7 +208,7 @@ describe('POST /api/analyze — 거부', () => {
 
 describe('POST /api/analyze — 동시 실행 가드', () => {
   it('이미 analyzing이면 LLM을 호출하지 않고 현재 상태를 돌려준다', async () => {
-    scenario.statement = { status: 'analyzing', updated_at: minutesAgo(1) };
+    scenario.statement = { ...freshStatement('analyzing'), updated_at: minutesAgo(1) };
     scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
 
     const response = await post({ statementId: 'stmt-1' });
@@ -192,7 +219,7 @@ describe('POST /api/analyze — 동시 실행 가드', () => {
   });
 
   it('이미 categorizing이어도 마찬가지다', async () => {
-    scenario.statement = { status: 'categorizing', updated_at: minutesAgo(2) };
+    scenario.statement = { ...freshStatement('categorizing'), updated_at: minutesAgo(2) };
     scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
 
     await post({ statementId: 'stmt-1' });
@@ -201,7 +228,7 @@ describe('POST /api/analyze — 동시 실행 가드', () => {
   });
 
   it('진행 상태로 들어간 지 5분이 지났으면 재시작을 허용한다', async () => {
-    scenario.statement = { status: 'categorizing', updated_at: minutesAgo(6) };
+    scenario.statement = { ...freshStatement('categorizing'), updated_at: minutesAgo(6) };
     scenario.transactions = [{ merchant: '스타벅스', amount: '5600' }];
 
     const response = await post({ statementId: 'stmt-1' });
@@ -466,5 +493,173 @@ describe('POST /api/analyze — 집계', () => {
     await post({ statementId: 'stmt-1' });
 
     expect(callsFor('transactions', 'insert')).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 인사이트 — 요금제 차단은 서버에서 (CLAUDE.md CRITICAL)
+// ---------------------------------------------------------------------------
+
+const PURCHASES: Row[] = [
+  { merchant: '스타벅스', amount: '5600' },
+  { merchant: '스타벅스', amount: '4500' },
+  { merchant: '김밥천국', amount: '8500' },
+];
+
+function insightUpserts(): Record<string, unknown>[] {
+  return callsFor('analyses', 'upsert').map(
+    (call) => argsOf(call, 'upsert')[0] as Record<string, unknown>,
+  );
+}
+
+describe('POST /api/analyze — Free', () => {
+  it('인사이트를 생성하지 않고 분류 결과를 정상 응답한다', async () => {
+    scenario.transactions = PURCHASES;
+    classifyMerchants.mockImplementation(classifyAll('카페·간식'));
+
+    const response = await post({ statementId: 'stmt-1' });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(generateInsights).not.toHaveBeenCalled();
+    expect(body.status).toBe('ready');
+    expect(body.byCategory).toEqual({ '카페·간식': { total: '18600', count: 3 } });
+  });
+
+  it('분석 단계(analyzing)를 거치지 않고 ready로 끝난다', async () => {
+    scenario.transactions = PURCHASES;
+
+    await post({ statementId: 'stmt-1' });
+
+    expect(statementUpdates().map((update) => update.status)).toEqual(['categorizing', 'ready']);
+  });
+
+  it('analyses에 아무것도 쓰지 않는다', async () => {
+    scenario.transactions = PURCHASES;
+
+    await post({ statementId: 'stmt-1' });
+
+    expect(calls.filter((call) => call.table === 'analyses')).toHaveLength(0);
+  });
+
+  it('알 수 없는 plan은 Free로 닫는다', async () => {
+    scenario.profile = { plan: 'enterprise' };
+    scenario.transactions = PURCHASES;
+
+    await post({ statementId: 'stmt-1' });
+
+    expect(generateInsights).not.toHaveBeenCalled();
+  });
+
+  it('profiles 행이 없어도 분류는 끝까지 간다', async () => {
+    scenario.profile = null;
+    scenario.transactions = PURCHASES;
+
+    const body = await (await post({ statementId: 'stmt-1' })).json();
+
+    expect(body.status).toBe('ready');
+    expect(generateInsights).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/analyze — Pro 인사이트', () => {
+  beforeEach(() => {
+    scenario.profile = { plan: 'pro' };
+    scenario.transactions = PURCHASES;
+    classifyMerchants.mockImplementation(classifyAll('카페·간식'));
+  });
+
+  it('categorizing → analyzing → ready로 간다', async () => {
+    const body = await (await post({ statementId: 'stmt-1' })).json();
+
+    expect(generateInsights).toHaveBeenCalledTimes(1);
+    expect(statementUpdates().map((update) => update.status)).toEqual([
+      'categorizing',
+      'analyzing',
+      'ready',
+    ]);
+    expect(body.status).toBe('ready');
+  });
+
+  it('개별 거래가 아니라 집계와 상위 가맹점만 넘긴다', async () => {
+    await post({ statementId: 'stmt-1' });
+
+    const input = generateInsights.mock.calls[0][0];
+    expect(Object.keys(input).sort()).toEqual([
+      'byCategory',
+      'periodEnd',
+      'periodStart',
+      'topMerchants',
+      'totalAmount',
+      'transactionCount',
+    ]);
+    expect(input.totalAmount).toBe('18600');
+    expect(input.transactionCount).toBe(3);
+    expect(input.periodStart).toBe('2026-11-01');
+    expect(input.byCategory).toEqual([{ category: '카페·간식', total: '18600', count: 3 }]);
+    // 가맹점은 거래 3건이 아니라 고유 2곳으로 묶여 금액 내림차순으로 간다.
+    expect(input.topMerchants).toEqual([
+      { merchant: '스타벅스', total: '10100', count: 2 },
+      { merchant: '김밥천국', total: '8500', count: 1 },
+    ]);
+  });
+
+  it('결과를 kind=insight 한 행으로 저장한다', async () => {
+    await post({ statementId: 'stmt-1' });
+
+    expect(insightUpserts()).toEqual([
+      {
+        statement_id: 'stmt-1',
+        user_id: 'user-1',
+        kind: 'insight',
+        payload: { lines: ['문장1', '문장2', '문장3'] },
+      },
+    ]);
+  });
+
+  it('두 번 분석해도 행을 더 만들지 않는다', async () => {
+    await post({ statementId: 'stmt-1' });
+    await post({ statementId: 'stmt-1' });
+
+    expect(insightUpserts()).toHaveLength(2);
+    // INSERT로 쌓지 않는다. 같은 (statement_id, kind)를 덮어써야 1행이 유지된다.
+    expect(callsFor('analyses', 'insert')).toHaveLength(0);
+    for (const call of callsFor('analyses', 'upsert')) {
+      expect(argsOf(call, 'upsert')[1]).toEqual({ onConflict: 'statement_id,kind' });
+    }
+  });
+
+  it('인사이트가 실패해도 분류 결과는 그대로 돌려준다', async () => {
+    generateInsights.mockRejectedValue(new Error('INSIGHT_FAILED'));
+
+    const response = await post({ statementId: 'stmt-1' });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.status).toBe('insight_failed');
+    expect(body.byCategory).toEqual({ '카페·간식': { total: '18600', count: 3 } });
+    expect(body.error).toContain('분류 결과는');
+    expect(statementUpdates().map((update) => update.status)).toEqual([
+      'categorizing',
+      'analyzing',
+      'insight_failed',
+    ]);
+    expect(callsFor('analyses', 'upsert')).toHaveLength(0);
+  });
+
+  it('분류가 실패하면 인사이트로 넘어가지 않는다', async () => {
+    classifyMerchants.mockRejectedValue(new Error('CLASSIFY_FAILED'));
+
+    await post({ statementId: 'stmt-1' });
+
+    expect(generateInsights).not.toHaveBeenCalled();
+  });
+
+  it('기간을 모르면 빈 문자열로 넘긴다', async () => {
+    scenario.statement = { ...freshStatement(), period_start: null, period_end: null };
+
+    await post({ statementId: 'stmt-1' });
+
+    expect(generateInsights.mock.calls[0][0]).toMatchObject({ periodStart: '', periodEnd: '' });
   });
 });
