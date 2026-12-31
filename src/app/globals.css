@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+/* 색상 값은 docs/UI_GUIDE.md "색상" 절이 정본이다.
+   카테고리 8색은 색각 이상 분리도 검증기를 통과한 값·순서이므로 바꾸지 않는다. */
+
+:root {
+  /* 표면 / 잉크 */
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink-primary: #0b0b0b;
+  --ink-secondary: #52514e;
+  --ink-muted: #898781;
+  --border: rgba(11, 11, 11, 0.10);
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+
+  /* 카테고리 (고정 슬롯 — 순서가 바뀌어도 색은 항목을 따른다) */
+  --cat-food: #2a78d6;
+  --cat-cafe: #eb6834;
+  --cat-transit: #1baf7a;
+  --cat-shopping: #eda100;
+  --cat-housing: #e87ba4;
+  --cat-health: #008300;
+  --cat-culture: #4a3aa7;
+  --cat-etc: #898781;
+
+  /* 증감 시맨틱 — 지출 맥락이라 증가가 나쁨이다 */
+  --delta-up: #d03b3b;
+  --delta-down: #006300;
+  --delta-none: #52514e;
+  --warn: #fab219;
+}
+
+/* 다크 값은 두 스코프 모두에 선언한다. 토글이 OS 설정을 양방향으로 이겨야 한다. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink-primary: #ffffff;
+    --ink-secondary: #c3c2b7;
+    --ink-muted: #898781;
+    --border: rgba(255, 255, 255, 0.10);
+    --grid: #2c2c2a;
+    --axis: #383835;
+
+    --cat-food: #3987e5;
+    --cat-cafe: #d95926;
+    --cat-transit: #199e70;
+    --cat-shopping: #c98500;
+    --cat-housing: #d55181;
+    --cat-health: #008300;
+    --cat-culture: #9085e9;
+    --cat-etc: #898781;
+
+    --delta-up: #d03b3b;
+    --delta-down: #0ca30c;
+    --delta-none: #c3c2b7;
+    --warn: #fab219;
+  }
+}
+
+:root[data-theme="dark"] {
+  --page: #0d0d0d;
+  --surface: #1a1a19;
+  --ink-primary: #ffffff;
+  --ink-secondary: #c3c2b7;
+  --ink-muted: #898781;
+  --border: rgba(255, 255, 255, 0.10);
+  --grid: #2c2c2a;
+  --axis: #383835;
+
+  --cat-food: #3987e5;
+  --cat-cafe: #d95926;
+  --cat-transit: #199e70;
+  --cat-shopping: #c98500;
+  --cat-housing: #d55181;
+  --cat-health: #008300;
+  --cat-culture: #9085e9;
+  --cat-etc: #898781;
+
+  --delta-up: #d03b3b;
+  --delta-down: #0ca30c;
+  --delta-none: #c3c2b7;
+  --warn: #fab219;
+}
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-border: var(--border);
+  --color-grid: var(--grid);
+  --color-axis: var(--axis);
+
+  --color-cat-food: var(--cat-food);
+  --color-cat-cafe: var(--cat-cafe);
+  --color-cat-transit: var(--cat-transit);
+  --color-cat-shopping: var(--cat-shopping);
+  --color-cat-housing: var(--cat-housing);
+  --color-cat-health: var(--cat-health);
+  --color-cat-culture: var(--cat-culture);
+  --color-cat-etc: var(--cat-etc);
+
+  --color-delta-up: var(--delta-up);
+  --color-delta-down: var(--delta-down);
+  --color-delta-none: var(--delta-none);
+  --color-warn: var(--warn);
+}
+
+body {
+  background-color: var(--page);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+}

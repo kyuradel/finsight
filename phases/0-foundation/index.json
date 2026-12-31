@@ -2,8 +2,31 @@
   "project": "FinSight",
   "phase": "0-foundation",
   "steps": [
-    { "step": 0, "name": "project-setup", "status": "pending" },
-    { "step": 1, "name": "db-schema", "status": "pending" },
-    { "step": 2, "name": "auth-flow", "status": "pending" }
-  ]
+    {
+      "step": 0,
+      "name": "project-setup",
+      "status": "completed",
+      "started_at": "2026-12-24T10:01:07+0900",
+      "summary": "Next.js 15.5.31 + TS strict + Tailwind v4 스캐폴딩, UI_GUIDE 색상 토큰 전체를 CSS 변수로 정의(다크 2스코프) + @theme inline 연결, ThemeToggle + layout 인라인 스크립트로 플래시 없는 테마 복원, formatKRW/formatCompactKRW를 TDD로 구현(16 테스트), Vitest(jsdom) 설정",
+      "completed_at": "2026-12-24T10:07:50+0900"
+    },
+    {
+      "step": 1,
+      "name": "db-schema",
+      "status": "completed",
+      "started_at": "2026-12-24T10:10:08+0900",
+      "summary": "로컬 Supabase 스택 기동 + profiles/statements/transactions/analyses 마이그레이션(numeric 금액, status check 12종, CASCADE, 인덱스 5종), 네 테이블 RLS 활성화 — profiles는 SELECT 전용·쓰기 정책 없음, 나머지는 with check 포함 CRUD 정책(자식 테이블은 부모 statement 소유권까지 검사), search_path 고정 security definer 가입 트리거, src/types/db.ts 수동 Row 타입, @supabase/ssr 서버·브라우저 클라이언트(service role 없음), RLS 통합 테스트 14개를 --mode integration으로 분리",
+      "completed_at": "2026-12-24T10:21:08+0900"
+    },
+    {
+      "step": 2,
+      "name": "auth-flow",
+      "status": "completed",
+      "started_at": "2026-12-24T10:21:09+0900",
+      "summary": "세션 갱신 전용 미들웨어(리다이렉트 없음, 정적 자산 제외, 현재 경로를 x-finsight-pathname 헤더로 전달) + 인증 가드는 (app)/layout.tsx 한 곳 — 미인증 시 /login?next=<경로>, 앱 셸(제품명·ThemeToggle·SignOutButton, 네비 비움), (auth)/login 페이지(Google OAuth 버튼만 프로덕션 경로, next 안내 문구에 '파일은 복구되지 않음' 포함), (auth)/callback route(exchangeCodeForSession → next 있으면 safeInternalPath, 없으면 resolveLandingPath: statements 0건이면 /upload), POST /api/auth/signout(303), dev 로그인은 isDevLoginEnabled 이중 게이트로 폼·서버액션 양쪽에서 검사하고 signUp으로 계정 생성(service role 없음), assertProductionEnv를 next.config.ts에서 호출해 프로덕션 빌드 실패 보장. 신규 파일: src/lib/{env,safe-redirect,landing,request-path}.ts, src/middleware.ts, src/components/{GoogleSignInButton,SignOutButton}.tsx, src/app/(auth)/{login/page.tsx,login/actions.ts,callback/route.ts}, src/app/(app)/{layout.tsx,dashboard/page.tsx}, src/app/api/auth/signout/route.ts. 내부 경로 리다이렉트 검증은 safeInternalPath 단 하나 — 결제 복귀(returnTo)도 이 함수를 재사용할 것. 테스트 57개(unit 4파일) + 통합 14개 통과.",
+      "completed_at": "2026-12-29T16:45:00+0900"
+    }
+  ],
+  "created_at": "2026-12-24T10:01:07+0900",
+  "completed_at": "2026-12-29T16:45:00+0900"
 }

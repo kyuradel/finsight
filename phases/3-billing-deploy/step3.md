@@ -1,89 +1,109 @@
-# Step 3: deploy
+# Step 3: hardening
 
 ## 읽어야 할 파일
 
 먼저 아래 파일들을 읽고 프로젝트의 아키텍처와 설계 의도를 파악하라:
 
-- `/CLAUDE.md`
-- `/docs/USER_FLOWS.md` — 이 step이 만드는 화면이 등장하는 시나리오와 실패 경로
-- `/docs/ARCHITECTURE.md` — "Mock 경계" 절 전체
-- `/docs/ADR.md` — 특히 ADR-001, ADR-011
-- `/src/lib/env.ts`, `/src/lib/env.test.ts`
-- `/next.config.ts` — `assertProductionEnv` 호출 위치
-- `/src/services/anthropic/index.ts`, `/src/services/polar/index.ts` — fake 전환 조건
-- `/src/app/api/webhooks/polar/route.ts`
-- `/.env.example`
-- `/package.json`
+- `/CLAUDE.md` — CRITICAL 규칙 전부. 이 step은 그 규칙들이 **실제로 지켜졌는지 검사하는 장치**를 만드는 step이다.
+- `/docs/ARCHITECTURE.md` — "디렉토리 구조", "패턴"의 환경변수·로그 규칙
+- `/docs/ADR.md`
+- `/src/lib/errors.ts` — `1-analysis-engine/step3`에서 만든 에러 카탈로그
+- `/src/app/layout.tsx` — `0-foundation/step0`의 테마 인라인 스크립트
+- `/src/app/api/` 하위 라우트 전부
+- `/src/services/` 하위 전부
+- `/next.config.ts` (또는 `.js`)
 
-여기까지 제품은 로컬에서 전부 동작하지만, **외부 키는 하나도 없다.** 이 step은 키가 들어왔을 때 안전하게 배포되도록 준비하고, 실제 배포를 수행한다.
+이 step은 앞선 14개 step이 전부 끝난 뒤, **실제 배포(`step4`) 직전에** 실행된다. **새 기능을 만들지 않는다.** 이미 있는 코드를 가로질러 점검하고, 같은 실수가 다시 들어오지 못하게 자동 검사를 붙이는 것이 전부다.
+
+**배포보다 먼저 오는 이유**: 보안 헤더와 로그 정비가 없는 빌드를 먼저 공개하면, 첫 공개 시점에 거래 내역이 로그에 남고 CSP가 없는 상태로 돌아간다. 또한 `step4`는 외부 키가 없으면 `blocked`로 멈추므로, 순서가 반대면 키가 없는 동안 이 점검이 영원히 실행되지 않는다(실행기는 blocked에서 즉시 중단한다).
+
+## 배경
+
+앞선 step들은 각자 자기가 만든 것만 검증했다. 그래서 프로젝트 전체에 걸리는 규칙 세 가지는 아무도 검사하지 않는다. 이 step이 그 셋을 담당한다.
 
 ## 작업
 
-### 1. 프로덕션 환경변수 검증 (TDD — 구현보다 먼저)
+### 1. 보안 헤더
 
-`src/lib/env.ts`를 확장한다:
+`src/lib/security-headers.ts` — 헤더 배열을 여기서 export 하고 `next.config`가 import 한다. **헤더 목록을 `next.config`에 직접 인라인하지 마라.** 이유: 테스트에서 import 할 수 없어 검증이 불가능해진다.
 
 ```ts
-export const REQUIRED_PRODUCTION_ENV = [
-  'NEXT_PUBLIC_SUPABASE_URL',
-  'NEXT_PUBLIC_SUPABASE_ANON_KEY',
-  'SUPABASE_SERVICE_ROLE_KEY',
-  'ANTHROPIC_API_KEY',
-  'POLAR_ACCESS_TOKEN',
-  'POLAR_WEBHOOK_SECRET',
-] as const;
-
-export function findMissingProductionEnv(env: NodeJS.ProcessEnv): string[]
-// NODE_ENV === 'production'일 때 위 목록 중 비어 있는 키들을 반환한다. 아니면 빈 배열.
+// Supabase origin은 NEXT_PUBLIC_SUPABASE_URL에서 뽑는다. 하드코딩하지 마라.
+export function securityHeaders(supabaseUrl: string): { key: string; value: string }[]
 ```
 
-그리고 기존 `assertProductionEnv`를 확장해 **프로덕션 빌드에서 (a) dev 로그인이 켜져 있거나 (b) 필수 키가 하나라도 비어 있으면 빌드를 실패시킨다.** 에러 메시지에 빠진 키 이름을 모두 나열한다.
+포함할 헤더:
 
-이것이 ADR-011이 명시한 "프로덕션에서 조용히 fake로 도는 위험"에 대한 방어다. fake 전환 조건이 "키 없음"이므로, 프로덕션에서 키가 빠지면 가짜 분석 결과를 유료로 파는 상태가 된다. **빌드 단계에서 막는다.**
+| 헤더 | 값 |
+|---|---|
+| `Content-Security-Policy` | 아래 지시어 |
+| `X-Frame-Options` | `DENY` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains; preload` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=()` |
 
-`src/lib/env.test.ts`를 확장하라. 케이스: 프로덕션 + 전체 키 존재 → 통과, 프로덕션 + 일부 누락 → 누락 키 전부 나열, 개발 환경 → 항상 통과, 빈 문자열과 공백 문자열을 누락으로 취급하는지.
+CSP 지시어:
 
-### 2. Vercel 설정
+```
+default-src 'self';
+frame-ancestors 'none';
+object-src 'none';
+base-uri 'self';
+form-action 'self';
+img-src 'self' data:;
+style-src 'self' 'unsafe-inline';
+script-src 'self' 'unsafe-inline';
+connect-src 'self' <supabaseUrl의 origin>;
+```
 
-- `vercel.json`이 필요하면 최소한으로 둔다. 기본값으로 되는 것을 설정으로 적지 마라.
-- **함수 실행 시간**: `/api/statements`와 `/api/analyze`는 LLM 호출을 포함해 10초를 넘길 수 있다. 해당 라우트의 `maxDuration`을 상향한다(Hobby 플랜은 60초가 상한). 상한을 넘기면 Pro 플랜이 필요하다는 사실을 아래 체크리스트에 적어라.
-- Node 런타임을 명시한다. Edge 런타임을 쓰지 마라 — Anthropic SDK와 Supabase SSR이 Node API에 의존한다.
+**`script-src`를 nonce나 해시로 조이지 마라. 이유:** `src/app/layout.tsx`의 테마 인라인 스크립트는 하이드레이션 전에 실행되어야 플래시가 없다. nonce를 쓰면 `headers()` 호출 때문에 모든 라우트가 동적 렌더링으로 바뀌고, 해시를 쓰면 스크립트를 한 글자 고칠 때마다 조용히 깨져서 테마 플래시로만 드러난다. 대신 인라인 스크립트의 **개수를 0으로 묶는 것**을 아래 3번 테스트로 강제한다. 이것이 이 프로젝트에서 `script-src`를 조이는 것과 같은 효과를 낸다.
 
-### 3. 배포 체크리스트 문서
+`connect-src`에 Supabase origin이 빠지면 로그인과 세션 갱신이 전부 깨진다. 로컬 스택(`http://127.0.0.1:54321`)과 프로덕션(`https://<project>.supabase.co`) 양쪽에서 동작해야 하므로 반드시 `NEXT_PUBLIC_SUPABASE_URL`에서 origin을 파싱해 넣어라.
 
-`docs/DEPLOY.md`를 만든다. 사용자가 키를 발급받아 직접 수행할 절차를 **순서대로, 구체적으로** 적는다:
+`next.config`의 `headers()`는 모든 경로(`/:path*`)에 이 헤더를 붙인다.
 
-1. **Supabase** — 프로젝트 생성 → `supabase link` → `supabase db push`로 마이그레이션 적용 → URL/anon key/service role key 확보
-2. **Google OAuth** — Google Cloud Console에서 OAuth 클라이언트 생성 → 승인된 리디렉션 URI에 Supabase 콜백 URL 등록 → Supabase Auth의 Google provider에 client ID/secret 입력 → Supabase의 Site URL과 Redirect URL에 배포 도메인 등록
-3. **Anthropic** — API 키 발급
-4. **Polar** — 계정 생성 → Pro 구독 제품 생성(가격은 코드의 상수와 일치시킬 것) → access token 발급 → 웹훅 엔드포인트를 `https://<도메인>/api/webhooks/polar`로 등록하고 secret 확보
-5. **Vercel** — 저장소 연결 → 환경변수 입력(`.env.example`의 전체 목록, `ENABLE_DEV_LOGIN`은 **설정하지 않음**) → 배포
-6. **배포 후 확인** — 아래 7번의 점검 목록
+**테스트를 먼저 쓴다.** `src/lib/security-headers.test.ts`:
+- 로컬 URL과 프로덕션 URL 각각에 대해 `connect-src`에 해당 origin이 들어가는지
+- `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`가 전부 있는지
+- 잘못된 URL이 들어오면 throw 하는지
 
-각 단계에 "이게 빠지면 무엇이 깨지는지"를 한 줄씩 덧붙여라. 예: Supabase Redirect URL을 등록하지 않으면 OAuth 콜백이 로컬호스트로 돌아간다.
+### 2. 로깅 유틸과 횡단 교체
 
-### 4. README
+`src/lib/log.ts`:
 
-`README.md`를 만든다: 제품 한 줄 설명, 로컬 개발 절차(Docker Desktop 실행 → `npx supabase start` → `ENABLE_DEV_LOGIN=true npm run dev`), 테스트 실행법, `docs/` 문서 안내. 기능을 장황하게 나열하지 마라.
+```ts
+// 식별자와 코드만 받는다. 자유 문자열 필드를 추가하지 마라.
+export type LogContext = {
+  statementId?: string;
+  userId?: string;
+  route?: string;
+  status?: number;
+};
 
-### 5. 실제 배포
+export function logError(code: string, ctx?: LogContext): void
+export function logWarn(code: string, ctx?: LogContext): void
+```
 
-위 준비가 끝나면 배포를 시도한다. **외부 계정/키가 없어 진행할 수 없으면 이 step을 `blocked`로 기록하고 즉시 중단하라.**
+- 출력은 한 줄 JSON. `{ level, code, ...ctx }`만 담는다.
+- `ctx`에 허용 키 외의 키가 들어오면 **조용히 버린다**(throw 하지 않는다 — 로깅이 요청을 실패시키면 안 된다).
+- `code`는 `src/lib/errors.ts`의 `AppErrorCode` 또는 짧은 kebab-case 문자열. **예외 객체나 그 `message`를 `code`에 넣지 마라.** 이유: Supabase 오류 메시지에는 쿼리 일부가, Anthropic 오류 본문에는 전송한 프롬프트 조각이 들어 있다. 둘 다 가맹점명을 포함할 수 있다.
 
-`blocked_reason`에는 필요한 것을 구체적으로 적는다: "Supabase 프로젝트, Google OAuth 클라이언트, Anthropic API 키, Polar 계정+제품+웹훅 secret, Vercel 프로젝트 연결이 필요함. docs/DEPLOY.md의 1~5단계를 사용자가 수행해야 함."
+그다음 **`src/app/api/` 와 `src/services/` 전체를 훑어** `console.log` / `console.error` / `console.warn` 직접 호출을 전부 `logError` / `logWarn`으로 바꾼다. 바꾸면서 인자로 넘기던 예외 객체·응답 본문·행 데이터를 전부 떼어내고 코드와 식별자만 남겨라.
 
-키를 요구하거나, 더미 값을 넣어 배포를 통과시키려 하지 마라.
+**라우트의 동작을 바꾸지 마라.** 이 작업은 로그 호출부만 교체한다. 응답 코드, 상태 전이, 조건문에 손대지 마라.
 
-### 6. 배포 후 점검 (키가 주어진 경우에만)
+### 3. 횡단 가드 테스트
 
-- 랜딩 → Google 로그인 → 대시보드 진입
-- fixture CSV 업로드 → 매핑 표시 → 분류 결과
-- `plan='free'` 상태에서 인사이트·탐지가 잠겨 있는지
-- Polar 체크아웃 → 결제(테스트 모드) → 웹훅 수신 → `plan='pro'` 전환 → 기능 열림
-- 구독 취소 → 웹훅 → `plan='free'` 복귀
-- 명세서 삭제, 계정 삭제
-- `/privacy` 접근
-- **프로덕션에서 `mock-upgrade` 라우트가 404/403인지** 직접 확인한다. 이게 열려 있으면 즉시 중단하고 수정하라.
+`src/lib/guards.test.ts` — 소스 트리를 읽어 단언하는 테스트. 구현 파일 없이 테스트만 있는 것이 맞다.
+
+1. **로깅** — `src/app/api/**` 와 `src/services/**` 의 `.ts` 파일에 `console.` 직접 호출이 0건이다. (`src/lib/log.ts` 자신은 예외)
+2. **인라인 스크립트** — `dangerouslySetInnerHTML`이 등장하는 파일은 `src/app/layout.tsx` 하나뿐이고, 그 안에서도 1회뿐이다.
+3. **환경변수 누출** — 소스 전체에서 `NEXT_PUBLIC_` 으로 시작하는 식별자는 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` 둘뿐이다.
+   - 빌드 산출물(`.next/static`)을 뒤져 키 값을 찾는 스크립트를 만들지 마라. 서버 전용 키가 클라이언트 번들에 들어가는 경로는 **`NEXT_PUBLIC_` 접두사를 붙이는 것 하나뿐**이고, 그건 이 소스 레벨 단언이 이미 잡는다. 번들 grep은 같은 것을 비싸게 두 번 확인하는 일이다 — 센티넬 값 주입 빌드와 역검증까지 딸려온다.
+4. **service role 경계** — `src/lib/supabase/admin.ts` 를 import 하는 파일은 `src/app/api/webhooks/polar/route.ts` 하나뿐이다.
+
+각 단언은 실패했을 때 **어느 파일의 몇 번째 줄인지** 메시지에 담아라. "위반이 있습니다"만 나오면 고칠 수 없다.
 
 ## Acceptance Criteria
 
@@ -94,33 +114,41 @@ npm test
 npm run test:integration
 ```
 
-환경변수 가드 확인 (둘 다 **실패해야 정상**):
-
-```bash
-NODE_ENV=production ENABLE_DEV_LOGIN=true npm run build
-NODE_ENV=production npm run build        # 필수 키가 비어 있으므로 실패
-```
+그리고 **가드 테스트가 실제로 잡는지** 확인한다. 아무 파일에 `console.error('x')` 한 줄과 `process.env.NEXT_PUBLIC_LEAK_TEST` 참조를 넣고 `npm test`가 **실패하는 것**을 확인한 뒤 원복한다. 잡지 못하는 가드는 없는 것과 같다.
 
 ## 검증 절차
 
-1. 위 AC 커맨드를 실행한다. 가드 커맨드 2개가 실제로 실패하는지 확인한다.
-2. 아키텍처 체크리스트를 확인한다:
-   - 프로덕션 빌드가 키 누락과 dev 로그인 활성화를 둘 다 막는가?
-   - 에러 메시지가 빠진 키를 전부 알려주는가?
-   - Edge 런타임을 쓰지 않았는가?
-   - `docs/DEPLOY.md`의 절차가 실제 코드가 읽는 환경변수 이름과 일치하는가?
+1. 위 AC 커맨드를 전부 실행한다.
+2. 헤더가 실제로 응답에 실리는지 확인한다(설정 파일 단위 테스트만으로는 부족하다):
+
+```bash
+npm run build && npm run start &
+curl -sI http://localhost:3000/ | grep -iE "content-security-policy|x-frame-options|strict-transport-security"
+```
+
+3. 앱이 여전히 동작하는지 확인한다. CSP가 과하면 **조용히 깨지는 것이 아니라 로그인부터 막힌다**:
+
+```bash
+ENABLE_DEV_LOGIN=true npm run dev
+# 로그인 → 업로드 → 대시보드까지 한 바퀴 돌고, 브라우저 콘솔에 CSP 위반 메시지가 0건인지 확인
+# 테마 토글이 동작하고, 새로고침 시 플래시가 없는지 확인
+```
+
+4. 아키텍처 체크리스트:
+   - ARCHITECTURE.md 디렉토리 구조를 따르는가?
+   - ADR 기술 스택을 벗어나지 않았는가?
    - CLAUDE.md CRITICAL 규칙을 위반하지 않았는가?
-3. 결과에 따라 `phases/3-billing-deploy/index.json`의 해당 step을 업데이트한다:
+5. 결과에 따라 `phases/3-billing-deploy/index.json`의 해당 step을 업데이트한다:
    - 성공 → `"status": "completed"`, `"summary": "산출물 한 줄 요약"`
    - 수정 3회 시도 후에도 실패 → `"status": "error"`, `"error_message": "구체적 에러 내용"`
-   - 외부 계정/키 미비 → `"status": "blocked"`, `"blocked_reason": "구체적 사유"` 후 즉시 중단
+   - 사용자 개입 필요 → `"status": "blocked"`, `"blocked_reason": "구체적 사유"` 후 즉시 중단
 
 ## 금지사항
 
-- 더미 키나 플레이스홀더 값으로 프로덕션 빌드를 통과시키지 마라. 이유: fake 서비스가 프로덕션에서 돌면서 가짜 분석 결과를 유료로 제공하게 된다. 이게 ADR-011이 인정한 가장 큰 위험이다.
-- 환경변수 가드를 느슨하게 만들지 마라(경고만 출력하고 통과시키기 등). 이유: 경고는 읽히지 않는다. 빌드 실패만이 실제 방어다.
-- Edge 런타임을 쓰지 마라. 이유: Anthropic SDK와 `@supabase/ssr`이 Node API에 의존한다.
-- `ENABLE_DEV_LOGIN`을 Vercel 환경변수에 넣지 마라. 프리뷰 환경에도 넣지 마라. 이유: 프리뷰 URL은 공개되며 누구나 로그인하고 무료로 Pro가 될 수 있다.
-- 사용자에게 API 키를 대화창에 붙여넣으라고 요구하지 마라. 이유: 키는 Vercel/로컬 `.env.local`에 직접 넣는 것이다.
-- 새 기능을 추가하지 마라. 이유: 이 step은 배포 준비다.
+- 새 기능이나 새 화면을 만들지 마라. 이유: 이 step은 점검과 가드 전용이다. 기능이 섞이면 가드 실패인지 기능 버그인지 구분이 안 된다.
+- `script-src`에 nonce나 해시를 쓰지 마라. 이유: 위 1번에 적은 대로 테마 플래시와 동적 렌더링 비용을 부른다. 인라인 스크립트 개수를 가드 테스트로 묶는 것이 이 프로젝트의 선택이다.
+- CSP 위반이 난다고 `default-src`에 `*`나 `unsafe-eval`을 넣지 마라. 이유: 막으려던 것을 그대로 여는 것이다. 어떤 지시어가 무엇을 막았는지 특정해서 그 지시어만 최소로 열어라.
+- 로그 교체 중에 라우트의 응답 코드나 상태 전이를 바꾸지 마라. 이유: 앞선 step들의 테스트가 그 동작을 보장하고 있다. 여기서 바뀌면 어느 step의 계약이 깨졌는지 추적이 어렵다.
+- 가드 테스트가 실패한다고 테스트의 허용 목록을 넓혀서 통과시키지 마라. 이유: 허용 목록을 넓히는 순간 그 규칙은 없는 것과 같다. 위반한 코드를 고쳐라. 넓혀야 할 정당한 이유가 있다면 `blocked`로 중단하고 사유를 적어라.
+- `npm audit` 수정, 의존성 업그레이드, CI 파이프라인 구성을 하지 마라. 이유: 이 step의 범위 밖이고, 의존성 변경은 앞선 14개 step의 검증을 전부 무효화한다.
 - 기존 테스트를 깨뜨리지 마라.

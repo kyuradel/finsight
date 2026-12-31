@@ -19,12 +19,12 @@
     },
     {
       "step": 3,
-      "name": "deploy",
+      "name": "hardening",
       "status": "pending"
     },
     {
       "step": 4,
-      "name": "hardening",
+      "name": "deploy",
       "status": "pending"
     }
   ]

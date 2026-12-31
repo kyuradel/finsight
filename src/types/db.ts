@@ -1,0 +1,78 @@
+// supabase/migrations의 스키마에 대응하는 Row 타입. 손으로 유지한다.
+// `supabase gen types`로 생성하지 않는다 — 생성 파일은 로컬 스택에 묶이고 diff가 크다.
+//
+// 금액(numeric)은 문자열로 다룬다 (src/lib/format.ts). amount를 number로 바꾸지 마라.
+//
+// 주의: PostgREST는 numeric을 따옴표 없는 JSON 숫자로 내보내므로, 그냥 select하면
+// 부동소수점으로 받게 된다. transactions.amount를 읽을 때는 반드시 `amount::text`로
+// 캐스트해서 아래 타입과 맞춘다 — rls.integration.test.ts가 이 동작을 고정한다.
+
+export type Plan = 'free' | 'pro';
+
+/** 명세서 진행 단계. 전이 규칙의 정본은 docs/USER_FLOWS.md 3절. */
+export type StatementStatus =
+  | 'parsing'
+  | 'mapping'
+  | 'mapped'
+  | 'categorizing'
+  | 'categorized'
+  | 'analyzing'
+  | 'ready'
+  | 'parse_failed'
+  | 'mapping_failed'
+  | 'no_valid_rows'
+  | 'categorize_failed'
+  | 'insight_failed';
+
+export type AnalysisKind = 'insight' | 'anomaly';
+
+/** CSV 헤더에서 식별한 컬럼명. */
+export type ColumnMapping = {
+  date: string;
+  merchant: string;
+  amount: string;
+};
+
+export type Profile = {
+  id: string;
+  plan: Plan;
+  polar_customer_id: string | null;
+  created_at: string;
+};
+
+export type Statement = {
+  id: string;
+  user_id: string;
+  filename: string;
+  status: StatementStatus;
+  /** 사용자가 읽을 한국어 문장. */
+  error: string | null;
+  /** date-only 문자열. 파싱 전에는 null. */
+  period_start: string | null;
+  period_end: string | null;
+  column_mapping: ColumnMapping | null;
+  created_at: string;
+};
+
+export type Transaction = {
+  id: string;
+  statement_id: string;
+  user_id: string;
+  /** date-only 문자열. Date로 바꾸면 UTC/KST 사이에서 하루가 밀린다. */
+  txn_date: string;
+  merchant: string;
+  /** numeric → 문자열. 음수(환불)와 '0'은 정상 값이다. */
+  amount: string;
+  /** null = 미분류. */
+  category: string | null;
+  created_at: string;
+};
+
+export type Analysis = {
+  id: string;
+  statement_id: string;
+  user_id: string;
+  kind: AnalysisKind;
+  payload: unknown;
+  created_at: string;
+};

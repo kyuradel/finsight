@@ -21,13 +21,10 @@
 
 ### 1. 명세서 삭제
 
-`src/app/api/statements/[id]/route.ts` — `DELETE`:
-- 세션 확인. 없으면 401.
-- 세션 클라이언트로 `statements` 행을 삭제한다. RLS가 소유권을 보장하므로 별도 소유자 검사를 중복으로 넣지 마라.
-- 삭제된 행이 0건이면 404.
-- `transactions`, `analyses`는 CASCADE로 함께 삭제된다. **수동으로 하위 테이블을 먼저 지우는 코드를 쓰지 마라** — CASCADE가 제대로 걸려 있는지 확인하는 것이 더 중요하다. 안 걸려 있으면 마이그레이션을 고쳐라.
+`src/app/api/statements/[id]/route.ts`의 `DELETE`는 **`1-analysis-engine/step1`에서 이미 만들어졌다.** 새로 만들지 말고 그대로 쓴다. 아래 두 가지만 확인하라:
 
-`1-analysis-engine/step1`에서 재제출용으로 만든 서버 액션이 있다면, 이 라우트로 통합하고 중복을 제거하라.
+- `transactions`, `analyses`가 CASCADE로 함께 삭제되는지를 **통합 테스트로 실제 확인한다.** 안 걸려 있으면 마이그레이션을 고쳐라.
+- **수동으로 하위 테이블을 먼저 지우는 코드를 쓰지 마라** — CASCADE가 제대로 걸렸는지가 가려진다.
 
 ### 2. 계정 삭제
 
