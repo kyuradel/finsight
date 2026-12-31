@@ -2,9 +2,29 @@
   "project": "FinSight",
   "phase": "2-dashboard",
   "steps": [
-    { "step": 0, "name": "dashboard-ui", "status": "pending" },
-    { "step": 1, "name": "insights", "status": "pending" },
-    { "step": 2, "name": "anomaly", "status": "pending" },
-    { "step": 3, "name": "category-edit", "status": "pending" }
-  ]
+    {
+      "step": 0,
+      "name": "dashboard-ui",
+      "status": "completed",
+      "started_at": "2026-12-31T10:42:13+0900",
+      "summary": "lib/category-summary(문자열 금액 집계 — 분모는 양수 합계, 0 나눗셈·음수 폭·NaN 차단)와 lib/category-color(카테고리→고정 슬롯 색 클래스), 라이브러리 없는 차트 2종(CategoryShareBar 가로 스택 바 2px 간격·끝단만 4px 라운드, CategoryBars 금액 내림차순 가로 막대 + 의무 직접 라벨), StatTile(델타 없음)·CategoryTable(표 보기 토글)·TransactionList(최근 50건·미분류 표기), /dashboard Server Component에 빈 상태 3종(명세서 0건 / 진행 중은 AnalysisProgress 재사용 / 분류 실패는 거래 유지 + 재시도)과 ?statement= 링크 전환. 테스트 279개 + 통합 19개 통과",
+      "completed_at": "2026-12-31T11:02:00+0900"
+    },
+    {
+      "step": 1,
+      "name": "insights",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "anomaly",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "category-edit",
+      "status": "pending"
+    }
+  ],
+  "created_at": "2026-12-31T10:42:13+0900"
 }
