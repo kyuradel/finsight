@@ -71,13 +71,14 @@ class StepExecutor:
     CHORE_MSG = "chore({phase}): step {num} output"
     TZ = timezone(timedelta(hours=9))
 
-    def __init__(self, phase_dir_name: str, *, auto_push: bool = False):
+    def __init__(self, phase_dir_name: str, *, auto_push: bool = False, until: int | None = None):
         self._root = str(ROOT)
         self._phases_dir = ROOT / "phases"
         self._phase_dir = self._phases_dir / phase_dir_name
         self._phase_dir_name = phase_dir_name
         self._top_index_file = self._phases_dir / "index.json"
         self._auto_push = auto_push
+        self._until = until
 
         if not self._phase_dir.is_dir():
             print(f"ERROR: {self._phase_dir} not found")
@@ -99,7 +100,10 @@ class StepExecutor:
         self._checkout_branch()
         guardrails = self._load_guardrails()
         self._ensure_created_at()
-        self._execute_all_steps(guardrails)
+        stopped_early = self._execute_all_steps(guardrails)
+        if stopped_early:
+            print("  중단: --until 지점에 도달했다. 남은 step은 pending으로 남는다.")
+            return
         self._finalize()
 
     # --- timestamps ---
@@ -381,13 +385,17 @@ class StepExecutor:
 
         return False  # unreachable
 
-    def _execute_all_steps(self, guardrails: str):
+    def _execute_all_steps(self, guardrails: str) -> bool:
+        """--until 때문에 중간에 멈췄으면 True를 반환한다."""
         while True:
             index = self._read_json(self._index_file)
             pending = next((s for s in index["steps"] if s["status"] == "pending"), None)
             if pending is None:
                 print("\n  All steps completed!")
-                return
+                return False
+
+            if self._until is not None and pending["step"] > self._until:
+                return True
 
             step_num = pending["step"]
             for s in index["steps"]:
@@ -429,9 +437,11 @@ def main():
     parser = argparse.ArgumentParser(description="Harness Step Executor")
     parser.add_argument("phase_dir", help="Phase directory name (e.g. 0-mvp)")
     parser.add_argument("--push", action="store_true", help="Push branch after completion")
+    parser.add_argument("--until", type=int, default=None,
+                        help="이 step 번호까지만 실행하고 멈춘다 (Phase 완료 처리를 건너뛴다)")
     args = parser.parse_args()
 
-    StepExecutor(args.phase_dir, auto_push=args.push).run()
+    StepExecutor(args.phase_dir, auto_push=args.push, until=args.until).run()
 
 
 if __name__ == "__main__":
